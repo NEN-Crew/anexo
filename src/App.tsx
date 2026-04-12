@@ -16,9 +16,17 @@ const App = () => {
     renderer.setSize(window.innerWidth, window.innerHeight);
     mount.appendChild(renderer.domElement);
 
-    renderer.render(scene, camera);
+    let animId: number;
+
+    const animate = () => {
+      animId = requestAnimationFrame(animate);
+      renderer.render(scene, camera);
+    };
+
+    animate();
 
     return () => {
+      cancelAnimationFrame(animId);
       mount.removeChild(renderer.domElement);
       renderer.dispose();
     }
