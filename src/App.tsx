@@ -11,10 +11,18 @@ const App = () => {
     if (!mount) return;
 
     const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0xffffff); 
+
     const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 100);
+    camera.position.set(0, 1.7, 0);
+
     const renderer = new THREE.WebGLRenderer();
     renderer.setSize(window.innerWidth, window.innerHeight);
     mount.appendChild(renderer.domElement);
+
+    // 100*100 squares grid
+    const grid = new THREE.GridHelper(100, 100, 0x000000, 0x000000);
+    scene.add(grid);
 
     let animId: number;
 
