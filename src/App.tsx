@@ -17,6 +17,11 @@ const App = () => {
     mount.appendChild(renderer.domElement);
 
     renderer.render(scene, camera);
+
+    return () => {
+      mount.removeChild(renderer.domElement);
+      renderer.dispose();
+    }
   }, []);
 
   return (
