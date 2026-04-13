@@ -1,3 +1,11 @@
+/**
+ * The render loop starts via requestAnimationFrame:
+ *    - delta is calculated from the time between frames
+ *    - applyMovement updates camera rotation and position
+ *    - renderer draws the current frame
+ *    - loop schedules itself again for the next frame
+ */
+
 import { useEffect, useRef } from 'react';
 import './App.css'
 
@@ -48,21 +56,13 @@ const App = () => {
       const delta = (now - prevTime) / 1000;
       prevTime = now;
 
-      camera.rotation.order = 'YXZ';
-      camera.rotation.y = mouseState.yaw;
-      camera.rotation.x = mouseState.pitch;
-
-      const direction = new THREE.Vector3();
-      if (keys['KeyW']) direction.z -= 1;
-      if (keys['KeyS']) direction.z += 1;
-      if (keys['KeyA']) direction.x -= 1;
-      if (keys['KeyD']) direction.x += 1;
-      direction.normalize();
-
-      if (direction.length() > 0) {
-        const move = direction.applyEuler(new THREE.Euler(0, mouseState.yaw, 0));
-        camera.position.addScaledVector(move, speed * delta);
-      }
+      Controls.applyMovement(
+        camera,
+        delta,
+        keys,
+        mouseState,
+        speed
+      );
 
       // draws the current frame
       renderer.render(scene, camera);
