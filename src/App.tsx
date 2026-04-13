@@ -80,7 +80,11 @@ const App = () => {
 
     return () => {
       cancelAnimationFrame(animId);
+
       document.removeEventListener('mousemove', onMouseMove);
+      document.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('keyup', onKeyUp);
+
       mount.removeChild(renderer.domElement);
       renderer.dispose();
     }
