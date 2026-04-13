@@ -7,5 +7,8 @@ export const createKeyboardControl = (
   document.addEventListener('keydown', onKeyDown);
   document.addEventListener('keyup', onKeyUp);
 
-  return { onKeyDown, onKeyUp };
+  return () => {
+    document.removeEventListener('keydown', onKeyDown);
+    document.removeEventListener('keyup', onKeyUp);
+  };
 }

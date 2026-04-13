@@ -13,5 +13,5 @@ export const createMouseControl = (
   };
   document.addEventListener('mousemove', onMouseMove);
 
-  return onMouseMove;
+  return () => document.removeEventListener('mousemove', onMouseMove);
 }

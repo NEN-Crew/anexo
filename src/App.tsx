@@ -32,6 +32,13 @@ const App = () => {
     mount.appendChild(renderer.domElement);
 
     createGrid(scene);
+
+    const onResize = () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    }
+    window.addEventListener('resize', onResize);
     
     mount.addEventListener('click', () => mount.requestPointerLock());
 
@@ -42,8 +49,8 @@ const App = () => {
     const keys: Record<string, boolean> = {};
     const speed = 5;
 
-    const onMouseMove = Controls.createMouseControl(mount, mouseState);
-    const { onKeyDown, onKeyUp } = Controls.createKeyboardControl(keys);
+    const cleanupMouse = Controls.createMouseControl(mount, mouseState);
+    const cleanupKeyboard = Controls.createKeyboardControl(keys);
 
     let prevTime = performance.now();
     let animId: number;
@@ -74,9 +81,9 @@ const App = () => {
     return () => {
       cancelAnimationFrame(animId);
 
-      document.removeEventListener('mousemove', onMouseMove);
-      document.removeEventListener('keydown', onKeyDown);
-      document.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('resize', onResize);
+      cleanupMouse();
+      cleanupKeyboard();
 
       mount.removeChild(renderer.domElement);
       renderer.dispose();
