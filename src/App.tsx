@@ -2,6 +2,9 @@ import { useEffect, useRef } from 'react';
 import './App.css'
 
 import * as THREE from 'three';
+import { createGrid } from './scenes/createGrid';
+import type { IMouseState } from './types';
+import * as Controls from './controls';
 
 const App = () => {
   const mountRef = useRef<HTMLDivElement>(null);
@@ -20,37 +23,25 @@ const App = () => {
     renderer.setSize(window.innerWidth, window.innerHeight);
     mount.appendChild(renderer.domElement);
 
-    // 100*100 squares grid
-    const grid = new THREE.GridHelper(100, 100, 0x000000, 0x000000);
-    scene.add(grid);
-
-    let yaw = 0;
-    let pitch = 0;
-
+    createGrid(scene);
+    
     mount.addEventListener('click', () => mount.requestPointerLock());
 
-    const onMouseMove = (e: MouseEvent) => {
-      if (document.pointerLockElement !== mount) return;
-
-      yaw -= e.movementX * 0.002;
-      pitch -= e.movementY * 0.002;
-      pitch = Math.max(-Math.PI / 2.5, Math.min(Math.PI / 2.5, pitch));
+    const mouseState: IMouseState = {
+      yaw: 0,
+      pitch: 0,
     };
-    document.addEventListener('mousemove', onMouseMove);
-
     const keys: Record<string, boolean> = {};
     const speed = 5;
 
-    const onKeyDown = (e: KeyboardEvent) => { keys[e.code] = true };
-    const onKeyUp = (e: KeyboardEvent) => { keys[e.code] = false };
-
-    document.addEventListener('keydown', onKeyDown);
-    document.addEventListener('keyup', onKeyUp);
+    const onMouseMove = Controls.createMouseControl(mount, mouseState);
+    const { onKeyDown, onKeyUp } = Controls.createKeyboardControl(keys);
 
     let prevTime = performance.now();
     let animId: number;
 
     const animate = () => {
+      // schedules itself to run again next frame
       animId = requestAnimationFrame(animate);
 
       const now = performance.now();
@@ -58,8 +49,8 @@ const App = () => {
       prevTime = now;
 
       camera.rotation.order = 'YXZ';
-      camera.rotation.y = yaw;
-      camera.rotation.x = pitch;
+      camera.rotation.y = mouseState.yaw;
+      camera.rotation.x = mouseState.pitch;
 
       const direction = new THREE.Vector3();
       if (keys['KeyW']) direction.z -= 1;
@@ -69,13 +60,15 @@ const App = () => {
       direction.normalize();
 
       if (direction.length() > 0) {
-        const move = direction.applyEuler(new THREE.Euler(0, yaw, 0));
+        const move = direction.applyEuler(new THREE.Euler(0, mouseState.yaw, 0));
         camera.position.addScaledVector(move, speed * delta);
       }
 
+      // draws the current frame
       renderer.render(scene, camera);
     };
 
+    // schedules next animation and renders the next frame
     animate();
 
     return () => {
