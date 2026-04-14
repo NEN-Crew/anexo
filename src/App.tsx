@@ -1,121 +1,98 @@
-import { useState } from 'react'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
-import heroImg from './assets/hero.png'
+/**
+ * The render loop starts via requestAnimationFrame:
+ *    - delta is calculated from the time between frames
+ *    - applyMovement updates camera rotation and position
+ *    - renderer draws the current frame
+ *    - loop schedules itself again for the next frame
+ */
+
+import { useEffect, useRef } from 'react';
 import './App.css'
 
-function App() {
-  const [count, setCount] = useState(0)
+import * as THREE from 'three';
+import { createGrid } from './scenes/createGrid';
+import type { IMouseState } from './types';
+import * as Controls from './controls';
+
+const App = () => {
+  const mountRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const mount = mountRef.current;
+    if (!mount) return;
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0xffffff); 
+
+    const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 100);
+    camera.position.set(0, 1.7, 0);
+
+    const renderer = new THREE.WebGLRenderer();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    mount.appendChild(renderer.domElement);
+
+    createGrid(scene);
+
+    const onResize = () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    }
+    window.addEventListener('resize', onResize);
+    
+    mount.addEventListener('click', () => mount.requestPointerLock());
+
+    const mouseState: IMouseState = {
+      yaw: 0,
+      pitch: 0,
+    };
+    const keys: Record<string, boolean> = {};
+    const speed = 5;
+
+    const cleanupMouse = Controls.createMouseControl(mount, mouseState);
+    const cleanupKeyboard = Controls.createKeyboardControl(keys);
+
+    let prevTime = performance.now();
+    let animId: number;
+
+    const animate = () => {
+      // schedules itself to run again next frame
+      animId = requestAnimationFrame(animate);
+
+      const now = performance.now();
+      const delta = (now - prevTime) / 1000;
+      prevTime = now;
+
+      Controls.applyMovement(
+        camera,
+        delta,
+        keys,
+        mouseState,
+        speed
+      );
+
+      // draws the current frame
+      renderer.render(scene, camera);
+    };
+
+    // schedules next animation and renders the next frame
+    animate();
+
+    return () => {
+      cancelAnimationFrame(animId);
+
+      window.removeEventListener('resize', onResize);
+      cleanupMouse();
+      cleanupKeyboard();
+
+      mount.removeChild(renderer.domElement);
+      renderer.dispose();
+    }
+  }, []);
 
   return (
-    <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
-        </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.tsx</code> and save to test <code>HMR</code>
-          </p>
-        </div>
-        <button
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
-        </button>
-      </section>
-
-      <div className="ticks"></div>
-
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
-        </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
-      </section>
-
-      <div className="ticks"></div>
-      <section id="spacer"></section>
-    </>
-  )
+    <div ref={mountRef} style={{ width: '100vw', height: '100vh', overflow: 'hidden' }} />
+  );
 }
 
-export default App
+export default App;
