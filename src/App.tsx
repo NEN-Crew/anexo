@@ -13,6 +13,7 @@ import * as THREE from 'three';
 import { createGrid } from './scenes/createGrid';
 import type { IMouseState } from './types';
 import * as Controls from './controls';
+import { createPlayerMarker } from './scenes/createPlayerMarker';
 
 type ScreenState = 'title' | 'paused' | 'playing';
 
@@ -125,6 +126,7 @@ const App = () => {
     mount.appendChild(renderer.domElement);
 
     createGrid(scene);
+    createPlayerMarker(scene);
 
     const onResize = () => {
       camera.aspect = window.innerWidth / window.innerHeight;
