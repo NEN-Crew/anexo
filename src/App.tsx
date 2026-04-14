@@ -16,10 +16,24 @@ import * as Controls from './controls';
 
 type ScreenState = 'title' | 'paused' | 'playing';
 
+const WASD_KEYS = ['KeyW', 'KeyA', 'KeyS', 'KeyD'] as const;
+type WASDKey = typeof WASD_KEYS[number];
+
+const KEY_LABELS: Record<WASDKey, string> = {
+  KeyW: 'W',
+  KeyA: 'A',
+  KeyS: 'S',
+  KeyD: 'D',
+};
+
 const App = () => {
   const mountRef = useRef<HTMLDivElement>(null);
   const [screenState, setScreenState] = useState<ScreenState>('title');
   const gameStartedRef = useRef(false);
+
+  const [showWASD, setShowWASD] = useState(false);
+  const [pressedKeys, setPressedKeys] = useState<Set<WASDKey>>(new Set());
+  const pressedKeysRef = useRef<Set<WASDKey>>(new Set());
 
   const handleClick = () => {
     const mount = mountRef.current;
@@ -33,6 +47,7 @@ const App = () => {
   
       titleScreen.addEventListener('transitionend', () => {
         mount.requestPointerLock();
+        setShowWASD(true);
       }, { once: true });
     } else if (screenState === 'paused') {
       mount.requestPointerLock();
@@ -58,6 +73,42 @@ const App = () => {
     document.addEventListener('pointerlockchange', onPointerLockChange);
     return () => document.removeEventListener('pointerlockchange', onPointerLockChange);
   }, [screenState]);
+
+  useEffect(() => {
+    if (!showWASD) return;
+
+    const wasdHud = document.getElementById('wasd-hud');
+    if (wasdHud) {
+      requestAnimationFrame(() => wasdHud.classList.add('visible'));
+    }
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      const key = e.code as WASDKey;
+      if (!WASD_KEYS.includes(key)) return;
+      if (pressedKeysRef.current.has(key)) return;
+
+      const next = new Set(pressedKeysRef.current);
+      next.add(key);
+      pressedKeysRef.current = next;
+      setPressedKeys(new Set(next));
+
+      if (next.size === WASD_KEYS.length) {
+        setTimeout(() => {
+          const hud = document.getElementById('wasd-hud');
+          if (!hud) return;
+  
+          hud.classList.remove('visible');
+          hud.classList.add('fade-out');
+          hud.addEventListener('transitionend', () => {
+            setShowWASD(false);
+          }, { once: true });
+        }, 1000);
+      }
+    };
+
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [showWASD]);
 
   useEffect(() => {
     const mount = mountRef.current;
@@ -135,6 +186,7 @@ const App = () => {
   return (
     <>
       <div ref={mountRef} style={{ width: '100vw', height: '100vh', overflow: 'hidden' }} />
+
       {screenState !== 'playing' && (
         <div
           id="title-screen"
@@ -145,6 +197,21 @@ const App = () => {
           {screenState === 'title' && (
             <span className="subtitle">Click to start</span>
           )}
+        </div>
+      )}
+
+      {showWASD && (
+        <div id="wasd-hud">
+          <div className="wasd-row">
+            <div className={`wasd-key${pressedKeys.has('KeyW') ? ' pressed' : ''}`}>W</div>
+          </div>
+          <div className="wasd-row">
+            {(['KeyA', 'KeyS', 'KeyD'] as WASDKey[]).map(k => (
+              <div key={k} className={`wasd-key${pressedKeys.has(k) ? ' pressed' : ''}`}>
+                {KEY_LABELS[k]}
+              </div>
+            ))}
+          </div>
         </div>
       )}
     </>
