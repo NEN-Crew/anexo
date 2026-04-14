@@ -6,7 +6,7 @@
  *    - loop schedules itself again for the next frame
  */
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import './App.css'
 
 import * as THREE from 'three';
@@ -16,6 +16,24 @@ import * as Controls from './controls';
 
 const App = () => {
   const mountRef = useRef<HTMLDivElement>(null);
+  const [titleVisible, setTitleVisible] = useState(true);
+  const gameStartedRef = useRef(false);
+
+  const handleTitleClick = () => {
+    console.log(gameStartedRef);
+    if (gameStartedRef.current) return;
+
+    const titleScreen = document.getElementById('title-screen');
+    if (!titleScreen) return;
+
+    titleScreen.classList.add('fade-out');
+
+    titleScreen.addEventListener('transitionend', () => {
+      setTitleVisible(false);
+      gameStartedRef.current = true;
+      mountRef.current?.requestPointerLock();
+    }, { once: true });
+  }
 
   useEffect(() => {
     const mount = mountRef.current;
@@ -39,8 +57,6 @@ const App = () => {
       renderer.setSize(window.innerWidth, window.innerHeight);
     }
     window.addEventListener('resize', onResize);
-    
-    mount.addEventListener('click', () => mount.requestPointerLock());
 
     const mouseState: IMouseState = {
       yaw: 0,
@@ -63,13 +79,15 @@ const App = () => {
       const delta = (now - prevTime) / 1000;
       prevTime = now;
 
-      Controls.applyMovement(
-        camera,
-        delta,
-        keys,
-        mouseState,
-        speed
-      );
+      if (gameStartedRef.current) {
+        Controls.applyMovement(
+          camera,
+          delta,
+          keys,
+          mouseState,
+          speed
+        );
+      }
 
       // draws the current frame
       renderer.render(scene, camera);
@@ -91,7 +109,15 @@ const App = () => {
   }, []);
 
   return (
-    <div ref={mountRef} style={{ width: '100vw', height: '100vh', overflow: 'hidden' }} />
+    <>
+      <div ref={mountRef} style={{ width: '100vw', height: '100vh', overflow: 'hidden' }} />
+      {titleVisible && (
+        <div id="title-screen" onClick={handleTitleClick}>
+          <span className="title">Anexo</span>
+          <span className="subtitle">Click to start</span>
+        </div>
+      )}
+    </>
   );
 }
 

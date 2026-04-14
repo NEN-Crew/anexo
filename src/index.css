@@ -1,9 +1,47 @@
-* {
-  margin: 0;
-  padding: 0;
-  box-sizing: border-box;
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { overflow: hidden; }
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.3; }
 }
 
-body {
-  overflow: hidden;
+#title-screen {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+  background: rgba(255, 255, 255, 0.72);
+  transition: opacity 1.2s ease;
+  opacity: 1;
+  pointer-events: all;
+  z-index: 10;
+}
+
+#title-screen.fade-out {
+  opacity: 0;
+  pointer-events: none;
+}
+
+#title-screen .title,
+#title-screen .subtitle {
+  animation: pulse 3s ease-in-out infinite;
+  font-family: 'Inter', sans-serif;
+  color: #000;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+}
+
+#title-screen .title {
+  font-size: 72px;
+  font-weight: 500;
+}
+
+#title-screen .subtitle {
+  font-size: 13px;
+  font-weight: 400;
+  opacity: 0.5;
 }
