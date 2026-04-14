@@ -26,13 +26,21 @@ body { overflow: hidden; }
   pointer-events: none;
 }
 
+#title-screen.paused {
+  transition: none;
+}
+
 #title-screen .title,
 #title-screen .subtitle {
-  animation: pulse 3s ease-in-out infinite;
+  animation: pulse 2s ease-in-out infinite;
   font-family: 'Inter', sans-serif;
   color: #000;
   letter-spacing: 0.2em;
   text-transform: uppercase;
+}
+
+#title-screen.paused .title {
+  animation: none;
 }
 
 #title-screen .title {

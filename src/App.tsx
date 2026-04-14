@@ -14,26 +14,50 @@ import { createGrid } from './scenes/createGrid';
 import type { IMouseState } from './types';
 import * as Controls from './controls';
 
+type ScreenState = 'title' | 'paused' | 'playing';
+
 const App = () => {
   const mountRef = useRef<HTMLDivElement>(null);
-  const [titleVisible, setTitleVisible] = useState(true);
+  const [screenState, setScreenState] = useState<ScreenState>('title');
   const gameStartedRef = useRef(false);
 
-  const handleTitleClick = () => {
-    console.log(gameStartedRef);
-    if (gameStartedRef.current) return;
+  const handleClick = () => {
+    const mount = mountRef.current;
+    if (!mount) return;
 
-    const titleScreen = document.getElementById('title-screen');
-    if (!titleScreen) return;
+    if (screenState === 'title') {
+      const titleScreen = document.getElementById('title-screen');
+      if (!titleScreen) return;
+  
+      titleScreen.classList.add('fade-out');
+  
+      titleScreen.addEventListener('transitionend', () => {
+        mount.requestPointerLock();
+      }, { once: true });
+    } else if (screenState === 'paused') {
+      mount.requestPointerLock();
+    }
+  };
 
-    titleScreen.classList.add('fade-out');
+  useEffect(() => {
+    const onPointerLockChange = () => {
+      const mount = mountRef.current;
+      if (!mount) return;
 
-    titleScreen.addEventListener('transitionend', () => {
-      setTitleVisible(false);
-      gameStartedRef.current = true;
-      mountRef.current?.requestPointerLock();
-    }, { once: true });
-  }
+      if (document.pointerLockElement === mount) {
+        gameStartedRef.current = true;
+        setScreenState('playing');
+      } else {
+        gameStartedRef.current = false;
+        if (screenState !== 'title') {
+          setScreenState('paused');
+        }
+      }
+    };
+
+    document.addEventListener('pointerlockchange', onPointerLockChange);
+    return () => document.removeEventListener('pointerlockchange', onPointerLockChange);
+  }, [screenState]);
 
   useEffect(() => {
     const mount = mountRef.current;
@@ -111,10 +135,16 @@ const App = () => {
   return (
     <>
       <div ref={mountRef} style={{ width: '100vw', height: '100vh', overflow: 'hidden' }} />
-      {titleVisible && (
-        <div id="title-screen" onClick={handleTitleClick}>
+      {screenState !== 'playing' && (
+        <div
+          id="title-screen"
+          className={screenState === 'paused' ? 'paused' : ''}
+          onClick={handleClick}
+        >
           <span className="title">Anexo</span>
-          <span className="subtitle">Click to start</span>
+          {screenState === 'title' && (
+            <span className="subtitle">Click to start</span>
+          )}
         </div>
       )}
     </>
