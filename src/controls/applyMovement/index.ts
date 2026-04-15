@@ -7,11 +7,13 @@ export const applyMovement = (
   keys: Record<string, boolean>,
   mouseState: IMouseState,
   speed: number,
-) => {
+): THREE.Vector3 => {
+  // apply mouse look
   camera.rotation.order = 'YXZ';
   camera.rotation.y = mouseState.yaw;
   camera.rotation.x = mouseState.pitch;
 
+  // build horizontal movement intent from key input
   const direction = new THREE.Vector3();
   if (keys['KeyW']) direction.z -= 1;
   if (keys['KeyS']) direction.z += 1;
@@ -19,8 +21,11 @@ export const applyMovement = (
   if (keys['KeyD']) direction.x += 1;
   direction.normalize();
 
+  // rotate the direction by yaw so movement is relative to where the player looks
   if (direction.length() > 0) {
-    const move = direction.applyEuler(new THREE.Euler(0, mouseState.yaw, 0));
-    camera.position.addScaledVector(move, speed * delta);
+    direction.applyEuler(new THREE.Euler(0, mouseState.yaw, 0));
   }
-}
+
+  // return the scaled movement vector - Y is left to the physics loop
+  return direction.multiplyScalar(speed * delta);
+};
