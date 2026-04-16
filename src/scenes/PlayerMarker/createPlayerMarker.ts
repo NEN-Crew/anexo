@@ -1,13 +1,10 @@
 import * as THREE from 'three';
+import { DEPTH, HEIGHT, POSITION, WIDTH } from './constants';
 
 export const createPlayerMarker = (
   scene: THREE.Scene,
-  width: number,
-  height: number,
-  depth: number,
-  position: { x: number; y: number; z: number },
 ) => {
-  const geometry = new THREE.BoxGeometry(width, height, depth);
+  const geometry = new THREE.BoxGeometry(WIDTH, HEIGHT, DEPTH);
 
   const fillMaterial = new THREE.MeshBasicMaterial({
     color: 0xffffff,
@@ -23,8 +20,8 @@ export const createPlayerMarker = (
     edgesMaterial
   );
 
-  mesh.position.set(position.x, position.y, position.z);
-  edges.position.set(position.x, position.y, position.z);
+  mesh.position.set(POSITION.x, POSITION.y, POSITION.z);
+  edges.position.set(POSITION.x, POSITION.y, POSITION.z);
 
   scene.add(mesh);
   scene.add(edges);

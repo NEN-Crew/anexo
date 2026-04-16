@@ -13,12 +13,13 @@ import { useEffect, useRef, useState } from 'react';
 import './App.css'
 
 import * as THREE from 'three';
-import RAPIER from '@dimforge/rapier3d-compat';
-import { createGrid } from './scenes/createGrid';
-import type { IMouseState } from './types';
+import * as Bodies from './bodies';
 import * as Controls from './controls';
+import * as Scenes from './scenes';
+import RAPIER from '@dimforge/rapier3d-compat';
+import type { IMouseState } from './types';
 import { applyPhysics, type IPhysicsState } from './physics';
-import { createPlayerMarker } from './scenes/createPlayerMarker';
+import { CAMERA_HEIGHT, GRAVITY } from './constants';
 
 type ScreenState = 'title' | 'paused' | 'playing';
 
@@ -32,17 +33,19 @@ const KEY_LABELS: Record<WASDKey, string> = {
   KeyD: 'D',
 };
 
-const CAMERA_HEIGHT = 1.7;
-const GRAVITY = -9.81;
-const CAPSULE_HALF_HEIGHT = 0.6;
-const CAPSULE_RADIUS = 0.3;
-const FLOOR_SURFACE_Y = 0.1;
-const PLAYER_SPAWN_Y = FLOOR_SURFACE_Y + CAPSULE_HALF_HEIGHT + CAPSULE_RADIUS;
+const createRenderer = (mount: HTMLDivElement) => {
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0xffffff);
 
-const MARKER_WIDTH = 1;
-const MARKER_HEIGHT = 1.5;
-const MARKER_DEPTH = 1;
-const MARKER_POSITION = { x: 0, y: MARKER_HEIGHT / 2, z: -10 };
+  const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 100);
+  camera.position.set(0, Bodies.PlayerBody.PLAYER_SPAWN_Y + CAMERA_HEIGHT, 0);
+
+  const renderer = new THREE.WebGLRenderer();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  mount.appendChild(renderer.domElement);
+
+  return { scene, camera, renderer };
+};
 
 const App = () => {
   const [pressedKeys, setPressedKeys] = useState<Set<WASDKey>>(new Set());
@@ -140,47 +143,14 @@ const App = () => {
 
       const world = new RAPIER.World({ x: 0, y: GRAVITY, z: 0 });
 
-      const floorBody = world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
-      world.createCollider(
-        RAPIER.ColliderDesc.cuboid(50, 0.1, 50),
-        floorBody
-      );
+      Bodies.FloorBody.createFloorBody(world);
+      Bodies.MarkerBody.createMarkerBody(world);
+      const { playerBody, controller } = Bodies.PlayerBody.createPlayerBody(world);
 
-      const markerBody = world.createRigidBody(
-        RAPIER.RigidBodyDesc.fixed()
-          .setTranslation(MARKER_POSITION.x, MARKER_POSITION.y, MARKER_POSITION.z)
-      );
-      world.createCollider(
-        RAPIER.ColliderDesc.cuboid(MARKER_WIDTH / 2, MARKER_HEIGHT / 2, MARKER_DEPTH / 2),
-        markerBody
-      );
+      const { scene, renderer, camera } = createRenderer(mount);
 
-      const playerBody = world.createRigidBody(
-        RAPIER.RigidBodyDesc.kinematicPositionBased()
-          .setTranslation(0, PLAYER_SPAWN_Y, 0)
-      );
-      world.createCollider(
-        RAPIER.ColliderDesc.capsule(CAPSULE_HALF_HEIGHT, CAPSULE_RADIUS),
-        playerBody
-      );
-
-      const controller = world.createCharacterController(0.01);
-      controller.enableAutostep(0.5, 0.2, true);
-      controller.enableSnapToGround(0.3);
-      controller.setApplyImpulsesToDynamicBodies(true);
-
-      const scene = new THREE.Scene();
-      scene.background = new THREE.Color(0xffffff);
-
-      const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 100);
-      camera.position.set(0, PLAYER_SPAWN_Y + CAMERA_HEIGHT, 0);
-
-      const renderer = new THREE.WebGLRenderer();
-      renderer.setSize(window.innerWidth, window.innerHeight);
-      mount.appendChild(renderer.domElement);
-
-      createGrid(scene);
-      createPlayerMarker(scene, MARKER_WIDTH, MARKER_HEIGHT, MARKER_DEPTH, MARKER_POSITION);
+      Scenes.Grid.createGrid(scene);
+      Scenes.PlayerMarker.createPlayerMarker(scene);
 
       const onResize = () => {
         camera.aspect = window.innerWidth / window.innerHeight;
@@ -189,6 +159,7 @@ const App = () => {
       };
       window.addEventListener('resize', onResize);
 
+      const physicsState: IPhysicsState = { velocityY: 0 };
       const mouseState: IMouseState = { yaw: 0, pitch: 0 };
       const keys: Record<string, boolean> = {};
       const speed = 5;
@@ -197,7 +168,6 @@ const App = () => {
       const cleanupKeyboard = Controls.createKeyboardControl(keys);
 
       let prevTime = performance.now();
-      const physicsState: IPhysicsState = { velocityY: 0 };
 
       const animate = () => {
         animId = requestAnimationFrame(animate);
@@ -216,8 +186,6 @@ const App = () => {
             playerBody,
             controller,
             physicsState,
-            GRAVITY,
-            CAMERA_HEIGHT,
           );
         }
 
@@ -230,9 +198,11 @@ const App = () => {
 
       cleanupRef.current = () => {
         cancelAnimationFrame(animId);
+
         window.removeEventListener('resize', onResize);
         cleanupMouse();
         cleanupKeyboard();
+        
         if (mount.contains(renderer.domElement)) {
           mount.removeChild(renderer.domElement);
         }

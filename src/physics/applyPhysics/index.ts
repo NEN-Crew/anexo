@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import type { IPhysicsState } from '@/physics/types';
+import { CAMERA_HEIGHT, GRAVITY } from '@/constants';
 
 export const applyPhysics = (
   camera: THREE.PerspectiveCamera,
@@ -9,11 +10,9 @@ export const applyPhysics = (
   playerBody: RAPIER.RigidBody,
   controller: RAPIER.KinematicCharacterController,
   state: IPhysicsState,
-  gravity: number,
-  cameraHeight: number,
 ): void => {
   // accumulate gravity
-  state.velocityY += gravity * delta;
+  state.velocityY += GRAVITY * delta;
 
   const movement = {
     x: horizontalMove.x,
@@ -40,5 +39,5 @@ export const applyPhysics = (
 
   // sync camera to body origin
   const newPos = playerBody.translation();
-  camera.position.set(newPos.x, newPos.y + cameraHeight, newPos.z);
+  camera.position.set(newPos.x, newPos.y + CAMERA_HEIGHT, newPos.z);
 };
