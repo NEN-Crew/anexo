@@ -1,7 +1,10 @@
 /**
  * The render loop starts via requestAnimationFrame:
  *    - delta is calculated from the time between frames
- *    - applyMovement updates camera rotation and position
+ *    - applyMovement returns the desired horizontal movement vector
+ *    - applyPhysics accumulates gravity, corrects movement via character controller,
+ *      advances the player body, and syncs the camera
+ *    - world.step() advances the physics simulation
  *    - renderer draws the current frame
  *    - loop schedules itself again for the next frame
  */
@@ -10,9 +13,13 @@ import { useEffect, useRef, useState } from 'react';
 import './App.css'
 
 import * as THREE from 'three';
-import { createGrid } from './scenes/createGrid';
-import type { IMouseState } from './types';
+import * as Bodies from './bodies';
 import * as Controls from './controls';
+import * as Scenes from './scenes';
+import RAPIER from '@dimforge/rapier3d-compat';
+import type { IMouseState } from './types';
+import { applyPhysics, type IPhysicsState } from './physics';
+import { CAMERA_HEIGHT, GRAVITY } from './constants';
 
 type ScreenState = 'title' | 'paused' | 'playing';
 
@@ -26,13 +33,28 @@ const KEY_LABELS: Record<WASDKey, string> = {
   KeyD: 'D',
 };
 
-const App = () => {
-  const mountRef = useRef<HTMLDivElement>(null);
-  const [screenState, setScreenState] = useState<ScreenState>('title');
-  const gameStartedRef = useRef(false);
+const createRenderer = (mount: HTMLDivElement) => {
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0xffffff);
 
-  const [showWASD, setShowWASD] = useState(false);
+  const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 100);
+  camera.position.set(0, Bodies.PlayerBody.PLAYER_SPAWN_Y + CAMERA_HEIGHT, 0);
+
+  const renderer = new THREE.WebGLRenderer();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  mount.appendChild(renderer.domElement);
+
+  return { scene, camera, renderer };
+};
+
+const App = () => {
   const [pressedKeys, setPressedKeys] = useState<Set<WASDKey>>(new Set());
+  const [screenState, setScreenState] = useState<ScreenState>('title');
+  const [showWASD, setShowWASD] = useState(false);
+
+  const cleanupRef = useRef<(() => void) | null>(null);
+  const gameStartedRef = useRef(false);
+  const mountRef = useRef<HTMLDivElement>(null);
   const pressedKeysRef = useRef<Set<WASDKey>>(new Set());
 
   const handleClick = () => {
@@ -42,9 +64,9 @@ const App = () => {
     if (screenState === 'title') {
       const titleScreen = document.getElementById('title-screen');
       if (!titleScreen) return;
-  
+
       titleScreen.classList.add('fade-out');
-  
+
       titleScreen.addEventListener('transitionend', () => {
         mount.requestPointerLock();
         setShowWASD(true);
@@ -96,7 +118,7 @@ const App = () => {
         setTimeout(() => {
           const hud = document.getElementById('wasd-hud');
           if (!hud) return;
-  
+
           hud.classList.remove('visible');
           hud.classList.add('fade-out');
           hud.addEventListener('transitionend', () => {
@@ -114,73 +136,81 @@ const App = () => {
     const mount = mountRef.current;
     if (!mount) return;
 
-    const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0xffffff); 
-
-    const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 100);
-    camera.position.set(0, 1.7, 0);
-
-    const renderer = new THREE.WebGLRenderer();
-    renderer.setSize(window.innerWidth, window.innerHeight);
-    mount.appendChild(renderer.domElement);
-
-    createGrid(scene);
-
-    const onResize = () => {
-      camera.aspect = window.innerWidth / window.innerHeight;
-      camera.updateProjectionMatrix();
-      renderer.setSize(window.innerWidth, window.innerHeight);
-    }
-    window.addEventListener('resize', onResize);
-
-    const mouseState: IMouseState = {
-      yaw: 0,
-      pitch: 0,
-    };
-    const keys: Record<string, boolean> = {};
-    const speed = 5;
-
-    const cleanupMouse = Controls.createMouseControl(mount, mouseState);
-    const cleanupKeyboard = Controls.createKeyboardControl(keys);
-
-    let prevTime = performance.now();
     let animId: number;
 
-    const animate = () => {
-      // schedules itself to run again next frame
-      animId = requestAnimationFrame(animate);
+    (async () => {
+      await RAPIER.init();
 
-      const now = performance.now();
-      const delta = (now - prevTime) / 1000;
-      prevTime = now;
+      const world = new RAPIER.World({ x: 0, y: GRAVITY, z: 0 });
 
-      if (gameStartedRef.current) {
-        Controls.applyMovement(
-          camera,
-          delta,
-          keys,
-          mouseState,
-          speed
-        );
-      }
+      Bodies.FloorBody.createFloorBody(world);
+      Bodies.MarkerBody.createMarkerBody(world);
+      const { playerBody, controller } = Bodies.PlayerBody.createPlayerBody(world);
 
-      // draws the current frame
-      renderer.render(scene, camera);
-    };
+      const { scene, renderer, camera } = createRenderer(mount);
 
-    // schedules next animation and renders the next frame
-    animate();
+      Scenes.Grid.createGrid(scene);
+      Scenes.PlayerMarker.createPlayerMarker(scene);
 
-    return () => {
-      cancelAnimationFrame(animId);
+      const onResize = () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+      };
+      window.addEventListener('resize', onResize);
 
-      window.removeEventListener('resize', onResize);
-      cleanupMouse();
-      cleanupKeyboard();
+      const physicsState: IPhysicsState = { velocityY: 0 };
+      const mouseState: IMouseState = { yaw: 0, pitch: 0 };
+      const keys: Record<string, boolean> = {};
+      const speed = 5;
 
-      mount.removeChild(renderer.domElement);
-      renderer.dispose();
-    }
+      const cleanupMouse = Controls.createMouseControl(mount, mouseState);
+      const cleanupKeyboard = Controls.createKeyboardControl(keys);
+
+      let prevTime = performance.now();
+
+      const animate = () => {
+        animId = requestAnimationFrame(animate);
+
+        const now = performance.now();
+        const delta = (now - prevTime) / 1000;
+        prevTime = now;
+
+        if (gameStartedRef.current) {
+          const horizontalMove = Controls.applyMovement(camera, delta, keys, mouseState, speed);
+
+          applyPhysics(
+            camera,
+            delta,
+            horizontalMove,
+            playerBody,
+            controller,
+            physicsState,
+          );
+        }
+
+        world.step();
+        renderer.render(scene, camera);
+      };
+
+      world.step();
+      animate();
+
+      cleanupRef.current = () => {
+        cancelAnimationFrame(animId);
+
+        window.removeEventListener('resize', onResize);
+        cleanupMouse();
+        cleanupKeyboard();
+        
+        if (mount.contains(renderer.domElement)) {
+          mount.removeChild(renderer.domElement);
+        }
+        renderer.dispose();
+      };
+    })();
+
+    return () => cleanupRef.current?.();
   }, []);
 
   return (
