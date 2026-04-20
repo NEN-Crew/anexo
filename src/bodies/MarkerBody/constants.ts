@@ -1,4 +1,0 @@
-export const CAPSULE_HALF_HEIGHT = 0.6;
-export const CAPSULE_RADIUS = 0.3;
-export const FLOOR_SURFACE_Y = 0.1;
-export const PLAYER_SPAWN_Y = FLOOR_SURFACE_Y + CAPSULE_HALF_HEIGHT + CAPSULE_RADIUS;

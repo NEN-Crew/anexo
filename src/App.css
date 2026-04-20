@@ -101,3 +101,52 @@
   border-color: rgba(80, 160, 100, 0.45);
   color: rgba(40, 110, 60, 0.9);
 }
+
+#interaction-hint {
+  position: fixed;
+  bottom: 48px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-family: 'Inter', sans-serif;
+  font-size: 18px;
+  font-weight: 400;
+  color: rgba(0, 0, 0, 0.7);
+  letter-spacing: 0.1em;
+  opacity: 0;
+  transition: opacity 0.4s ease;
+  pointer-events: none;
+  z-index: 9;
+}
+
+#interaction-hint.visible {
+  opacity: 1;
+}
+
+#interaction-menu {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  background: rgba(255, 255, 255, 0.72);
+  z-index: 10;
+  /* cursor: pointer; */
+}
+
+.interaction-menu-text {
+  font-family: 'Inter', sans-serif;
+  font-size: 24px;
+  font-weight: 500;
+  color: #000;
+  letter-spacing: 0.1em;
+}
+
+.interaction-menu-hint {
+  font-family: 'Inter', sans-serif;
+  font-size: 13px;
+  font-weight: 400;
+  color: rgba(0, 0, 0, 0.5);
+  letter-spacing: 0.1em;
+}

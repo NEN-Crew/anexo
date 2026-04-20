@@ -14,6 +14,7 @@ import './App.css'
 
 import * as THREE from 'three';
 import * as Bodies from './bodies';
+import * as Components from './components';
 import * as Controls from './controls';
 import * as Scenes from './scenes';
 import RAPIER from '@dimforge/rapier3d-compat';
@@ -21,7 +22,7 @@ import type { IMouseState } from './types';
 import { applyPhysics, type IPhysicsState } from './physics';
 import { CAMERA_HEIGHT, GRAVITY } from './constants';
 
-type ScreenState = 'title' | 'paused' | 'playing';
+type ScreenState = 'title' | 'paused' | 'playing' | 'interacting';
 
 const WASD_KEYS = ['KeyW', 'KeyA', 'KeyS', 'KeyD'] as const;
 type WASDKey = typeof WASD_KEYS[number];
@@ -51,11 +52,13 @@ const App = () => {
   const [pressedKeys, setPressedKeys] = useState<Set<WASDKey>>(new Set());
   const [screenState, setScreenState] = useState<ScreenState>('title');
   const [showWASD, setShowWASD] = useState(false);
+  const [nearMarker, setNearMarker] = useState(false);
 
   const cleanupRef = useRef<(() => void) | null>(null);
   const gameStartedRef = useRef(false);
   const mountRef = useRef<HTMLDivElement>(null);
   const pressedKeysRef = useRef<Set<WASDKey>>(new Set());
+  const nearMarkerRef = useRef(false);
 
   const handleClick = () => {
     const mount = mountRef.current;
@@ -86,7 +89,7 @@ const App = () => {
         setScreenState('playing');
       } else {
         gameStartedRef.current = false;
-        if (screenState !== 'title') {
+        if (screenState !== 'title' && screenState !== 'interacting') { 
           setScreenState('paused');
         }
       }
@@ -94,6 +97,23 @@ const App = () => {
 
     document.addEventListener('pointerlockchange', onPointerLockChange);
     return () => document.removeEventListener('pointerlockchange', onPointerLockChange);
+  }, [screenState]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.code !== 'KeyE') return;
+
+      if (screenState === 'playing' && nearMarkerRef.current) {
+        document.exitPointerLock();
+        setScreenState('interacting');
+      } else if (screenState === 'interacting') {
+        setScreenState('playing');
+        mountRef.current?.requestPointerLock();
+      }
+    };
+
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
   }, [screenState]);
 
   useEffect(() => {
@@ -190,6 +210,19 @@ const App = () => {
         }
 
         world.step();
+
+        const playerPos = playerBody.translation();
+        const dx = playerPos.x - Scenes.PlayerMarker.POSITION.x;
+        const dy = playerPos.y - Scenes.PlayerMarker.POSITION.y;
+        const dz = playerPos.z - Scenes.PlayerMarker.POSITION.z;
+        const distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
+        const isNear = distance < 2.5;
+        
+        if (isNear !== nearMarkerRef.current) {
+          nearMarkerRef.current = isNear;
+          setNearMarker(isNear);
+        }
+
         renderer.render(scene, camera);
       };
 
@@ -217,7 +250,7 @@ const App = () => {
     <>
       <div ref={mountRef} style={{ width: '100vw', height: '100vh', overflow: 'hidden' }} />
 
-      {screenState !== 'playing' && (
+      {screenState !== 'playing' && screenState !== 'interacting' && (
         <div
           id="title-screen"
           className={screenState === 'paused' ? 'paused' : ''}
@@ -243,6 +276,19 @@ const App = () => {
             ))}
           </div>
         </div>
+      )}
+
+      {screenState === 'playing' && (
+        <div id="interaction-hint" className={nearMarker ? 'visible' : ''}>
+          Press E to interact with object
+        </div>
+      )}
+
+      {screenState === 'interacting' && (
+        <Components.InteractionMenu onClose={() => {
+          setScreenState('playing');
+          mountRef.current?.requestPointerLock();
+        }} />
       )}
     </>
   );
