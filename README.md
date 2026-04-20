@@ -2,23 +2,23 @@
 
 ### 1. Clone and install dependencies
 
-​```bash
+```bash
 git clone https://github.com/NEN-Crew/anexo.git
 cd anexo
 npm install
-​```
+```
 
 ### 2. Start the development server
 
-​```bash
+```bash
 npm run dev
-​```
+```
 
 Open `http://localhost:5173` in your browser.
 
 ## Project Structure
 
-​```
+```
 src/
   assets/          # Static assets (Vite default)
   bodies/          # Rapier rigid body setup, one folder per physical object
@@ -44,4 +44,4 @@ src/
   constants.ts     # Global constants (gravity, camera height)
   types.ts         # Shared TypeScript interfaces
   main.tsx         # Entry point
-​```
+```
