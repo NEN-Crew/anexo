@@ -7,7 +7,7 @@ export const applyMovement = (
   keys: Record<string, boolean>,
   mouseState: IMouseState,
   speed: number,
-): THREE.Vector3 => {
+) => {
   // apply mouse look
   camera.rotation.order = 'YXZ';
   camera.rotation.y = mouseState.yaw;
@@ -27,5 +27,6 @@ export const applyMovement = (
   }
 
   // return the scaled movement vector - Y is left to the physics loop
-  return direction.multiplyScalar(speed * delta);
+  const horizontalMove = direction.multiplyScalar(speed * delta);
+  camera.position.add(horizontalMove);
 };
