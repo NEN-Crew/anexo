@@ -150,31 +150,31 @@ const App = () => {
     const mount = mountRef.current;
     if (!mount) return;
 
-    let animId: number;
-
     const { scene, renderer, camera } = createRenderer(mount);
-
+    
     const playerMarker = new Scenes.PlayerMarker();
     scene.add(new Scenes.Floor());
     scene.add(playerMarker);
-
+    
     const onResize = () => {
       camera.aspect = window.innerWidth / window.innerHeight;
       camera.updateProjectionMatrix();
       renderer.setSize(window.innerWidth, window.innerHeight);
     };
     window.addEventListener('resize', onResize);
-
+    
     const mouseState: IMouseState = { yaw: 0, pitch: 0 };
     const keys: Record<string, boolean> = {};
-    const speed = 5;
-
+    const speed = 7;
+    
     const cleanupMouse = Controls.createMouseControl(mount, mouseState);
     const cleanupKeyboard = Controls.createKeyboardControl(keys);
-
+    
+    let animId: number;
     let prevTime = performance.now();
 
     const animate = () => {
+      // creates an animation loop
       animId = requestAnimationFrame(animate);
 
       const now = performance.now();
