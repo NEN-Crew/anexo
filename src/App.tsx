@@ -154,8 +154,9 @@ const App = () => {
 
     const { scene, renderer, camera } = createRenderer(mount);
 
-    Scenes.Grid.createGrid(scene);
-    Scenes.PlayerMarker.createPlayerMarker(scene);
+    const playerMarker = new Scenes.PlayerMarker();
+    scene.add(new Scenes.Floor());
+    scene.add(playerMarker);
 
     const onResize = () => {
       camera.aspect = window.innerWidth / window.innerHeight;
@@ -182,17 +183,17 @@ const App = () => {
 
       if (gameStartedRef.current) {
         Controls.applyMovement(camera, delta, keys, mouseState, speed);
-      }
-
-      const diffX = camera.position.x - Scenes.PlayerMarker.POSITION.x;
-      const diffY = camera.position.y - Scenes.PlayerMarker.POSITION.y;
-      const diffZ = camera.position.z - Scenes.PlayerMarker.POSITION.z;
-      const distance = Math.sqrt(diffX * diffX + diffY * diffY + diffZ * diffZ);
-      const isNear = distance <= 2.5;
-      
-      if (isNear !== nearMarkerRef.current) {
-        nearMarkerRef.current = isNear;
-        setNearMarker(isNear);
+  
+        const diffX = camera.position.x - playerMarker.position.x;
+        const diffY = camera.position.y - playerMarker.position.y;
+        const diffZ = camera.position.z - playerMarker.position.z;
+        const distance = Math.sqrt(diffX * diffX + diffY * diffY + diffZ * diffZ);
+        const isNear = distance <= 2.5;
+        
+        if (isNear !== nearMarkerRef.current) {
+          nearMarkerRef.current = isNear;
+          setNearMarker(isNear);
+        }
       }
 
       renderer.render(scene, camera);

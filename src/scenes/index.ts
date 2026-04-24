@@ -1,2 +1,2 @@
-export * as PlayerMarker from './PlayerMarker';
-export * as Grid from './Grid';
+export { Floor } from "./Floor";
+export { PlayerMarker } from "./PlayerMarker";
