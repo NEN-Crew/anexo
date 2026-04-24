@@ -1,10 +1,8 @@
 /**
  * The render loop starts via requestAnimationFrame:
  *    - delta is calculated from the time between frames
- *    - applyMovement returns the desired horizontal movement vector
- *    - applyPhysics accumulates gravity, corrects movement via character controller,
- *      advances the player body, and syncs the camera
- *    - world.step() advances the physics simulation
+ *    - applyMovement updates the camera rotation (mouse look) and position (WASD)
+ *    - the distance from the camera to the marker is checked to toggle nearMarker
  *    - renderer draws the current frame
  *    - loop schedules itself again for the next frame
  */
@@ -13,14 +11,11 @@ import { useEffect, useRef, useState } from 'react';
 import './App.css'
 
 import * as THREE from 'three';
-import * as Bodies from './bodies';
 import * as Components from './components';
 import * as Controls from './controls';
 import * as Scenes from './scenes';
-import RAPIER from '@dimforge/rapier3d-compat';
 import type { IMouseState } from './types';
-import { applyPhysics, type IPhysicsState } from './physics';
-import { CAMERA_HEIGHT, GRAVITY } from './constants';
+import { CAMERA_HEIGHT } from './constants';
 
 type ScreenState = 'title' | 'paused' | 'playing' | 'interacting';
 
@@ -39,7 +34,7 @@ const createRenderer = (mount: HTMLDivElement) => {
   scene.background = new THREE.Color(0xffffff);
 
   const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 100);
-  camera.position.set(0, Bodies.PlayerBody.PLAYER_SPAWN_Y + CAMERA_HEIGHT, 0);
+  camera.position.set(0, CAMERA_HEIGHT, 0);
 
   const renderer = new THREE.WebGLRenderer();
   renderer.setSize(window.innerWidth, window.innerHeight);
@@ -54,7 +49,6 @@ const App = () => {
   const [showWASD, setShowWASD] = useState(false);
   const [nearMarker, setNearMarker] = useState(false);
 
-  const cleanupRef = useRef<(() => void) | null>(null);
   const gameStartedRef = useRef(false);
   const mountRef = useRef<HTMLDivElement>(null);
   const pressedKeysRef = useRef<Set<WASDKey>>(new Set());
@@ -156,94 +150,69 @@ const App = () => {
     const mount = mountRef.current;
     if (!mount) return;
 
+    const { scene, renderer, camera } = createRenderer(mount);
+    
+    const playerMarker = new Scenes.PlayerMarker();
+    scene.add(new Scenes.Floor());
+    scene.add(playerMarker);
+    
+    const onResize = () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    };
+    window.addEventListener('resize', onResize);
+    
+    const mouseState: IMouseState = { yaw: 0, pitch: 0 };
+    const keys: Record<string, boolean> = {};
+    const speed = 7;
+    
+    const cleanupMouse = Controls.createMouseControl(mount, mouseState);
+    const cleanupKeyboard = Controls.createKeyboardControl(keys);
+    
     let animId: number;
+    let prevTime = performance.now();
 
-    (async () => {
-      await RAPIER.init();
+    const animate = () => {
+      // creates an animation loop
+      animId = requestAnimationFrame(animate);
 
-      const world = new RAPIER.World({ x: 0, y: GRAVITY, z: 0 });
+      const now = performance.now();
+      const delta = (now - prevTime) / 1000;
+      prevTime = now;
 
-      Bodies.FloorBody.createFloorBody(world);
-      Bodies.MarkerBody.createMarkerBody(world);
-      const { playerBody, controller } = Bodies.PlayerBody.createPlayerBody(world);
-
-      const { scene, renderer, camera } = createRenderer(mount);
-
-      Scenes.Grid.createGrid(scene);
-      Scenes.PlayerMarker.createPlayerMarker(scene);
-
-      const onResize = () => {
-        camera.aspect = window.innerWidth / window.innerHeight;
-        camera.updateProjectionMatrix();
-        renderer.setSize(window.innerWidth, window.innerHeight);
-      };
-      window.addEventListener('resize', onResize);
-
-      const physicsState: IPhysicsState = { velocityY: 0 };
-      const mouseState: IMouseState = { yaw: 0, pitch: 0 };
-      const keys: Record<string, boolean> = {};
-      const speed = 5;
-
-      const cleanupMouse = Controls.createMouseControl(mount, mouseState);
-      const cleanupKeyboard = Controls.createKeyboardControl(keys);
-
-      let prevTime = performance.now();
-
-      const animate = () => {
-        animId = requestAnimationFrame(animate);
-
-        const now = performance.now();
-        const delta = (now - prevTime) / 1000;
-        prevTime = now;
-
-        if (gameStartedRef.current) {
-          const horizontalMove = Controls.applyMovement(camera, delta, keys, mouseState, speed);
-
-          applyPhysics(
-            camera,
-            delta,
-            horizontalMove,
-            playerBody,
-            controller,
-            physicsState,
-          );
-        }
-
-        world.step();
-
-        const playerPos = playerBody.translation();
-        const dx = playerPos.x - Scenes.PlayerMarker.POSITION.x;
-        const dy = playerPos.y - Scenes.PlayerMarker.POSITION.y;
-        const dz = playerPos.z - Scenes.PlayerMarker.POSITION.z;
-        const distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
-        const isNear = distance < 2.5;
+      if (gameStartedRef.current) {
+        Controls.applyMovement(camera, delta, keys, mouseState, speed);
+  
+        const diffX = camera.position.x - playerMarker.position.x;
+        const diffY = camera.position.y - playerMarker.position.y;
+        const diffZ = camera.position.z - playerMarker.position.z;
+        const distance = Math.sqrt(diffX * diffX + diffY * diffY + diffZ * diffZ);
+        const isNear = distance <= 2.5;
         
         if (isNear !== nearMarkerRef.current) {
           nearMarkerRef.current = isNear;
           setNearMarker(isNear);
         }
+      }
 
-        renderer.render(scene, camera);
-      };
+      renderer.render(scene, camera);
+    };
 
-      world.step();
-      animate();
+    animate();
 
-      cleanupRef.current = () => {
-        cancelAnimationFrame(animId);
+    return () => {
+      cancelAnimationFrame(animId);
 
-        window.removeEventListener('resize', onResize);
-        cleanupMouse();
-        cleanupKeyboard();
-        
-        if (mount.contains(renderer.domElement)) {
-          mount.removeChild(renderer.domElement);
-        }
-        renderer.dispose();
-      };
-    })();
-
-    return () => cleanupRef.current?.();
+      window.removeEventListener('resize', onResize);
+      cleanupMouse();
+      cleanupKeyboard();
+      
+      if (mount.contains(renderer.domElement)) {
+        mount.removeChild(renderer.domElement);
+      }
+      renderer.dispose();
+    };
   }, []);
 
   return (
