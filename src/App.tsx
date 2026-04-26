@@ -12,7 +12,8 @@ import './App.css'
 
 import * as THREE from 'three';
 import * as Components from './components';
-import * as Controls from './controls';
+import * as Input from './input';
+import * as Player from './player';
 import * as Scenes from './scenes';
 import type { IMouseState } from './types';
 import { CAMERA_HEIGHT } from './constants';
@@ -167,8 +168,8 @@ const App = () => {
     const keys: Record<string, boolean> = {};
     const speed = 7;
     
-    const cleanupMouse = Controls.createMouseControl(mount, mouseState);
-    const cleanupKeyboard = Controls.createKeyboardControl(keys);
+    const cleanupMouse = Input.createMouseControl(mount, mouseState);
+    const cleanupKeyboard = Input.createKeyboardControl(keys);
     
     let animId: number;
     let prevTime = performance.now();
@@ -182,7 +183,7 @@ const App = () => {
       prevTime = now;
 
       if (gameStartedRef.current) {
-        Controls.applyMovement(camera, delta, keys, mouseState, speed);
+        Player.applyMovement(camera, delta, keys, mouseState, speed);
   
         const diffX = camera.position.x - playerMarker.position.x;
         const diffY = camera.position.y - playerMarker.position.y;
