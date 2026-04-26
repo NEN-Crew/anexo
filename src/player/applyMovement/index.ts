@@ -1,4 +1,6 @@
-import type { IMouseState } from '@/types';
+import * as Collisions from '@/collisions';
+import { PLAYER_RADIUS } from '@/constants';
+import type { IAABB, IMouseState } from '@/types';
 import * as THREE from 'three';
 
 export const applyMovement = (
@@ -7,6 +9,7 @@ export const applyMovement = (
   keys: Record<string, boolean>,
   mouseState: IMouseState,
   speed: number,
+  obstacles: IAABB[],
 ) => {
   // apply mouse look
   camera.rotation.order = 'YXZ';
@@ -26,7 +29,12 @@ export const applyMovement = (
     direction.applyEuler(new THREE.Euler(0, mouseState.yaw, 0));
   }
 
-  // return the scaled movement vector - Y is left to the physics loop
+  // compute intended XZ position, then ask the collision system for a safe one
   const horizontalMove = direction.multiplyScalar(speed * delta);
-  camera.position.add(horizontalMove);
+  const current = { x: camera.position.x, z: camera.position.z };
+  const intended = { x: current.x + horizontalMove.x, z: current.z + horizontalMove.z };
+  const resolved = Collisions.resolveMovement(current, intended, obstacles, PLAYER_RADIUS);
+
+  camera.position.x = resolved.x;
+  camera.position.z = resolved.z;
 };

@@ -156,6 +156,8 @@ const App = () => {
     const playerMarker = new Scenes.PlayerMarker();
     scene.add(new Scenes.Floor());
     scene.add(playerMarker);
+
+    const obstacles = [playerMarker.getAABB()];
     
     const onResize = () => {
       camera.aspect = window.innerWidth / window.innerHeight;
@@ -183,14 +185,9 @@ const App = () => {
       prevTime = now;
 
       if (gameStartedRef.current) {
-        Player.applyMovement(camera, delta, keys, mouseState, speed);
-  
-        const diffX = camera.position.x - playerMarker.position.x;
-        const diffY = camera.position.y - playerMarker.position.y;
-        const diffZ = camera.position.z - playerMarker.position.z;
-        const distance = Math.sqrt(diffX * diffX + diffY * diffY + diffZ * diffZ);
-        const isNear = distance <= 2.5;
+        Player.applyMovement(camera, delta, keys, mouseState, speed, obstacles);
         
+        const isNear = playerMarker.isPlayerNear(camera.position);
         if (isNear !== nearMarkerRef.current) {
           nearMarkerRef.current = isNear;
           setNearMarker(isNear);
