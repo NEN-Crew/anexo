@@ -49,11 +49,13 @@ const App = () => {
   const [screenState, setScreenState] = useState<ScreenState>('title');
   const [showWASD, setShowWASD] = useState(false);
   const [nearMarker, setNearMarker] = useState(false);
+  const [nearPaint, setNearPaint] = useState(false);
 
   const gameStartedRef = useRef(false);
   const mountRef = useRef<HTMLDivElement>(null);
   const pressedKeysRef = useRef<Set<WASDKey>>(new Set());
   const nearMarkerRef = useRef(false);
+  const nearPaintRef = useRef(false);
 
   const handleClick = () => {
     const mount = mountRef.current;
@@ -98,7 +100,7 @@ const App = () => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.code !== 'KeyE') return;
 
-      if (screenState === 'playing' && nearMarkerRef.current) {
+      if (screenState === 'playing' && (nearMarkerRef.current || nearPaintRef.current)) {
         document.exitPointerLock();
         setScreenState('interacting');
       } else if (screenState === 'interacting') {
@@ -154,10 +156,25 @@ const App = () => {
     const { scene, renderer, camera } = createRenderer(mount);
     
     const playerMarker = new Scenes.PlayerMarker();
+    const paint = new Scenes.Paint();
     scene.add(new Scenes.Floor());
+    scene.add(new Scenes.Roof());
     scene.add(playerMarker);
+    scene.add(paint);
 
-    const obstacles = [playerMarker.getAABB()];
+    const walls = [
+      new Scenes.Wall({ x: 0, z: 10, width: 20, depth: 0.2 }),
+      new Scenes.Wall({ x: 0, z: -15, width: 20, depth: 0.2 }),
+      new Scenes.Wall({ x: 10, z: -2.5, width: 0.2, depth: 25 }),
+      new Scenes.Wall({ x: -10, z: -2.5, width: 0.2, depth: 25 }),
+    ];
+    walls.forEach(wall => scene.add(wall));
+
+    const obstacles = [
+      playerMarker.getAABB(),
+      paint.getAABB(),
+      ...walls.map(wall => wall.getAABB()),
+    ];
     
     const onResize = () => {
       camera.aspect = window.innerWidth / window.innerHeight;
@@ -187,10 +204,16 @@ const App = () => {
       if (gameStartedRef.current) {
         Player.applyMovement(camera, delta, keys, mouseState, speed, obstacles);
         
-        const isNear = playerMarker.isPlayerNear(camera.position);
-        if (isNear !== nearMarkerRef.current) {
-          nearMarkerRef.current = isNear;
-          setNearMarker(isNear);
+        const isNearMarker = playerMarker.isPlayerNear(camera.position);
+        if (isNearMarker !== nearMarkerRef.current) {
+          nearMarkerRef.current = isNearMarker;
+          setNearMarker(isNearMarker);
+        }
+        
+        const isNearPaint = paint.isPlayerNear(camera.position);
+        if (isNearPaint !== nearPaintRef.current) {
+          nearPaintRef.current = isNearPaint;
+          setNearPaint(isNearPaint);
         }
       }
 
@@ -246,7 +269,7 @@ const App = () => {
       )}
 
       {screenState === 'playing' && (
-        <div id="interaction-hint" className={nearMarker ? 'visible' : ''}>
+        <div id="interaction-hint" className={(nearMarker || nearPaint) ? 'visible' : ''}>
           Press E to interact with object
         </div>
       )}

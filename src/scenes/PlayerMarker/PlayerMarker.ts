@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { IAABB } from '@/types';
 
 const WIDTH = 1;
-const HEIGHT = 1.5;
+const HEIGHT = 1.3;
 const DEPTH = 1;
 const POSITION = { x: 0, y: HEIGHT / 2, z: -10 };
 const INTERACTION_RANGE = 2.5;
