@@ -12,7 +12,8 @@ import './App.css'
 
 import * as THREE from 'three';
 import * as Components from './components';
-import * as Controls from './controls';
+import * as Input from './input';
+import * as Player from './player';
 import * as Scenes from './scenes';
 import type { IMouseState } from './types';
 import { CAMERA_HEIGHT } from './constants';
@@ -48,11 +49,13 @@ const App = () => {
   const [screenState, setScreenState] = useState<ScreenState>('title');
   const [showWASD, setShowWASD] = useState(false);
   const [nearMarker, setNearMarker] = useState(false);
+  const [nearPaint, setNearPaint] = useState(false);
 
   const gameStartedRef = useRef(false);
   const mountRef = useRef<HTMLDivElement>(null);
   const pressedKeysRef = useRef<Set<WASDKey>>(new Set());
   const nearMarkerRef = useRef(false);
+  const nearPaintRef = useRef(false);
 
   const handleClick = () => {
     const mount = mountRef.current;
@@ -97,7 +100,7 @@ const App = () => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.code !== 'KeyE') return;
 
-      if (screenState === 'playing' && nearMarkerRef.current) {
+      if (screenState === 'playing' && (nearMarkerRef.current || nearPaintRef.current)) {
         document.exitPointerLock();
         setScreenState('interacting');
       } else if (screenState === 'interacting') {
@@ -153,8 +156,25 @@ const App = () => {
     const { scene, renderer, camera } = createRenderer(mount);
     
     const playerMarker = new Scenes.PlayerMarker();
+    const paint = new Scenes.Paint();
     scene.add(new Scenes.Floor());
+    scene.add(new Scenes.Roof());
     scene.add(playerMarker);
+    scene.add(paint);
+
+    const walls = [
+      new Scenes.Wall({ x: 0, z: 10, width: 20, depth: 0.2 }),
+      new Scenes.Wall({ x: 0, z: -15, width: 20, depth: 0.2 }),
+      new Scenes.Wall({ x: 10, z: -2.5, width: 0.2, depth: 25 }),
+      new Scenes.Wall({ x: -10, z: -2.5, width: 0.2, depth: 25 }),
+    ];
+    walls.forEach(wall => scene.add(wall));
+
+    const obstacles = [
+      playerMarker.getAABB(),
+      paint.getAABB(),
+      ...walls.map(wall => wall.getAABB()),
+    ];
     
     const onResize = () => {
       camera.aspect = window.innerWidth / window.innerHeight;
@@ -167,8 +187,8 @@ const App = () => {
     const keys: Record<string, boolean> = {};
     const speed = 7;
     
-    const cleanupMouse = Controls.createMouseControl(mount, mouseState);
-    const cleanupKeyboard = Controls.createKeyboardControl(keys);
+    const cleanupMouse = Input.createMouseControl(mount, mouseState);
+    const cleanupKeyboard = Input.createKeyboardControl(keys);
     
     let animId: number;
     let prevTime = performance.now();
@@ -182,17 +202,18 @@ const App = () => {
       prevTime = now;
 
       if (gameStartedRef.current) {
-        Controls.applyMovement(camera, delta, keys, mouseState, speed);
-  
-        const diffX = camera.position.x - playerMarker.position.x;
-        const diffY = camera.position.y - playerMarker.position.y;
-        const diffZ = camera.position.z - playerMarker.position.z;
-        const distance = Math.sqrt(diffX * diffX + diffY * diffY + diffZ * diffZ);
-        const isNear = distance <= 2.5;
+        Player.applyMovement(camera, delta, keys, mouseState, speed, obstacles);
         
-        if (isNear !== nearMarkerRef.current) {
-          nearMarkerRef.current = isNear;
-          setNearMarker(isNear);
+        const isNearMarker = playerMarker.isPlayerNear(camera.position);
+        if (isNearMarker !== nearMarkerRef.current) {
+          nearMarkerRef.current = isNearMarker;
+          setNearMarker(isNearMarker);
+        }
+        
+        const isNearPaint = paint.isPlayerNear(camera.position);
+        if (isNearPaint !== nearPaintRef.current) {
+          nearPaintRef.current = isNearPaint;
+          setNearPaint(isNearPaint);
         }
       }
 
@@ -248,7 +269,7 @@ const App = () => {
       )}
 
       {screenState === 'playing' && (
-        <div id="interaction-hint" className={nearMarker ? 'visible' : ''}>
+        <div id="interaction-hint" className={(nearMarker || nearPaint) ? 'visible' : ''}>
           Press E to interact with object
         </div>
       )}
