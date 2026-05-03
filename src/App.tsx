@@ -163,6 +163,9 @@ const App = () => {
       centerZ: 0,
       width: 20,
       depth: 25,
+      openings: [
+        { wall: 'back', position: 0, width: 2, height: 2.2, bottom: 0 },
+      ],
     });
     room.addDecoration(playerMarker);
     room.addDecoration(paint);
