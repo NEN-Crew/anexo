@@ -26,6 +26,13 @@ interface Decoration extends THREE.Object3D {
   getAABB(): IAABB;
 }
 
+interface SegmentSpec {
+  along: number;
+  length: number;
+  y?: number;
+  height?: number;
+}
+
 const WALL_THICKNESS = 0.2;
 
 export class Room extends THREE.Group {
@@ -42,28 +49,28 @@ export class Room extends THREE.Group {
 
     const findOpening = (side: WallSide) => openings.find(o => o.wall === side);
 
-    // Front wall: runs along X at z = -halfDepth - t/2, length = width
+    // Front wall
     this.buildHorizontalWall({
       z: -halfDepth - t/2,
       length: width,
       opening: findOpening('front'),
     });
 
-    // Back wall: runs along X at z = +halfDepth + t/2, length = width
+    // Back wall
     this.buildHorizontalWall({
       z: halfDepth + t/2,
       length: width,
       opening: findOpening('back'),
     });
 
-    // Left wall: runs along Z at x = -halfWidth - t/2, length = depth + 2*t
+    // Left wall
     this.buildVerticalWall({
       x: -halfWidth - t/2,
       length: depth + 2*t,
       opening: findOpening('left'),
     });
 
-    // Right wall: runs along Z at x = +halfWidth + t/2, length = depth + 2*t
+    // Right wall
     this.buildVerticalWall({
       x: halfWidth + t/2,
       length: depth + 2*t,
@@ -76,50 +83,40 @@ export class Room extends THREE.Group {
     }));
   }
 
-  private buildHorizontalWall({ z, length, opening }: {
-    z: number;
-    length: number;
-    opening?: Opening;
-  }) {
+  private computeSegments(length: number, opening?: Opening): SegmentSpec[] {
     if (!opening) {
-      this.addWall({ x: 0, z, width: length, depth: WALL_THICKNESS });
-      return;
+      return [{ along: 0, length }];
     }
 
+    const segments: SegmentSpec[] = [];
     const halfLength = length / 2;
-    const openingLeft = opening.position - opening.width / 2;
-    const openingRight = opening.position + opening.width / 2;
+    const openingStart = opening.position - opening.width / 2;
+    const openingEnd = opening.position + opening.width / 2;
 
-    // Segment to the left of the opening
-    const leftWidth = openingLeft - (-halfLength);
-    if (leftWidth > 0) {
-      this.addWall({
-        x: -halfLength + leftWidth / 2,
-        z,
-        width: leftWidth,
-        depth: WALL_THICKNESS,
+    // Segment before the opening (lower coordinate side)
+    const beforeLength = openingStart - (-halfLength);
+    if (beforeLength > 0) {
+      segments.push({
+        along: -halfLength + beforeLength / 2,
+        length: beforeLength,
       });
     }
 
-    // Segment to the right of the opening
-    const rightWidth = halfLength - openingRight;
-    if (rightWidth > 0) {
-      this.addWall({
-        x: halfLength - rightWidth / 2,
-        z,
-        width: rightWidth,
-        depth: WALL_THICKNESS,
+    // Segment after the opening (higher coordinate side)
+    const afterLength = halfLength - openingEnd;
+    if (afterLength > 0) {
+      segments.push({
+        along: halfLength - afterLength / 2,
+        length: afterLength,
       });
     }
 
     // Segment below the opening (if opening doesn't touch the floor)
     if (opening.bottom > 0) {
-      this.addWall({
-        x: opening.position,
-        z,
+      segments.push({
+        along: opening.position,
+        length: opening.width,
         y: opening.bottom / 2,
-        width: opening.width,
-        depth: WALL_THICKNESS,
         height: opening.bottom,
       });
     }
@@ -128,13 +125,30 @@ export class Room extends THREE.Group {
     const openingTop = opening.bottom + opening.height;
     if (openingTop < WALL_HEIGHT) {
       const aboveHeight = WALL_HEIGHT - openingTop;
-      this.addWall({
-        x: opening.position,
-        z,
+      segments.push({
+        along: opening.position,
+        length: opening.width,
         y: openingTop + aboveHeight / 2,
-        width: opening.width,
-        depth: WALL_THICKNESS,
         height: aboveHeight,
+      });
+    }
+
+    return segments;
+  }
+
+  private buildHorizontalWall({ z, length, opening }: {
+    z: number;
+    length: number;
+    opening?: Opening;
+  }) {
+    for (const seg of this.computeSegments(length, opening)) {
+      this.addWall({
+        x: seg.along,
+        z,
+        width: seg.length,
+        depth: WALL_THICKNESS,
+        y: seg.y,
+        height: seg.height,
       });
     }
   }
@@ -144,60 +158,14 @@ export class Room extends THREE.Group {
     length: number;
     opening?: Opening;
   }) {
-    if (!opening) {
-      this.addWall({ x, z: 0, width: WALL_THICKNESS, depth: length });
-      return;
-    }
-
-    const halfLength = length / 2;
-    const openingNear = opening.position - opening.width / 2;
-    const openingFar = opening.position + opening.width / 2;
-
-    // Segment to the front of the opening (lower Z)
-    const nearWidth = openingNear - (-halfLength);
-    if (nearWidth > 0) {
+    for (const seg of this.computeSegments(length, opening)) {
       this.addWall({
         x,
-        z: -halfLength + nearWidth / 2,
+        z: seg.along,
         width: WALL_THICKNESS,
-        depth: nearWidth,
-      });
-    }
-
-    // Segment to the back of the opening (higher Z)
-    const farWidth = halfLength - openingFar;
-    if (farWidth > 0) {
-      this.addWall({
-        x,
-        z: halfLength - farWidth / 2,
-        width: WALL_THICKNESS,
-        depth: farWidth,
-      });
-    }
-
-    // Segment below the opening
-    if (opening.bottom > 0) {
-      this.addWall({
-        x,
-        z: opening.position,
-        y: opening.bottom / 2,
-        width: WALL_THICKNESS,
-        depth: opening.width,
-        height: opening.bottom,
-      });
-    }
-
-    // Segment above the opening
-    const openingTop = opening.bottom + opening.height;
-    if (openingTop < WALL_HEIGHT) {
-      const aboveHeight = WALL_HEIGHT - openingTop;
-      this.addWall({
-        x,
-        z: opening.position,
-        y: openingTop + aboveHeight / 2,
-        width: WALL_THICKNESS,
-        depth: opening.width,
-        height: aboveHeight,
+        depth: seg.length,
+        y: seg.y,
+        height: seg.height,
       });
     }
   }
@@ -229,6 +197,8 @@ export class Room extends THREE.Group {
       maxX: aabb.maxX + offsetX,
       minZ: aabb.minZ + offsetZ,
       maxZ: aabb.maxZ + offsetZ,
+      minY: aabb.minY,
+      maxY: aabb.maxY,
     });
 
     return [

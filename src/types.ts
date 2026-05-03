@@ -8,5 +8,6 @@ export interface IAABB {
   maxX: number;
   minZ: number;
   maxZ: number;
+  minY: number;
+  maxY: number;
 }
-

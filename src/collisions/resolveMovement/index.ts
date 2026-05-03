@@ -5,8 +5,17 @@ interface IVec2 {
   z: number;
 }
 
-const collides = (cx: number, cz: number, obstacles: IAABB[], radius: number): boolean => {
+const collides = (
+  cx: number,
+  cz: number,
+  playerMinY: number,
+  playerMaxY: number,
+  obstacles: IAABB[],
+  radius: number,
+): boolean => {
   for (const aabb of obstacles) {
+    if (playerMaxY < aabb.minY || playerMinY > aabb.maxY) continue;
+
     // find the closest point on the AABB to the circle center
     const closestX = Math.max(aabb.minX, Math.min(cx, aabb.maxX));
     const closestZ = Math.max(aabb.minZ, Math.min(cz, aabb.maxZ));
@@ -26,15 +35,17 @@ export const resolveMovement = (
   intended: IVec2,
   obstacles: IAABB[],
   radius: number,
+  playerMinY: number,
+  playerMaxY: number,
 ): IVec2 => {
   let safeX = current.x;
   let safeZ = current.z;
 
-  if (!collides(intended.x, current.z, obstacles, radius)) {
+  if (!collides(intended.x, current.z, playerMinY, playerMaxY, obstacles, radius)) {
     safeX = intended.x;
   }
 
-  if (!collides(safeX, intended.z, obstacles, radius)) {
+  if (!collides(safeX, intended.z, playerMinY, playerMaxY, obstacles, radius)) {
     safeZ = intended.z;
   }
 

@@ -1,5 +1,5 @@
 import * as Collisions from '@/collisions';
-import { PLAYER_RADIUS } from '@/constants';
+import { CAMERA_HEIGHT, PLAYER_RADIUS } from '@/constants';
 import type { IAABB, IMouseState } from '@/types';
 import * as THREE from 'three';
 
@@ -33,7 +33,14 @@ export const applyMovement = (
   const horizontalMove = direction.multiplyScalar(speed * delta);
   const current = { x: camera.position.x, z: camera.position.z };
   const intended = { x: current.x + horizontalMove.x, z: current.z + horizontalMove.z };
-  const resolved = Collisions.resolveMovement(current, intended, obstacles, PLAYER_RADIUS);
+  const resolved = Collisions.resolveMovement(
+    current,
+    intended,
+    obstacles,
+    PLAYER_RADIUS,
+    0,
+    CAMERA_HEIGHT,
+  );
 
   camera.position.x = resolved.x;
   camera.position.z = resolved.z;
