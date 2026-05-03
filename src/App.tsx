@@ -157,24 +157,23 @@ const App = () => {
     
     const playerMarker = new Scenes.PlayerMarker();
     const paint = new Scenes.Paint();
+
+    const room = new Scenes.Room({
+      centerX: 0,
+      centerZ: 0,
+      width: 20,
+      depth: 25,
+      openings: [
+        { wall: 'back', position: 0, width: 2, height: 2.2, bottom: 0 },
+      ],
+    });
+    room.addDecoration(playerMarker);
+    room.addDecoration(paint);
+
     scene.add(new Scenes.Floor());
-    scene.add(new Scenes.Roof());
-    scene.add(playerMarker);
-    scene.add(paint);
+    scene.add(room);
 
-    const walls = [
-      new Scenes.Wall({ x: 0, z: 10, width: 20, depth: 0.2 }),
-      new Scenes.Wall({ x: 0, z: -15, width: 20, depth: 0.2 }),
-      new Scenes.Wall({ x: 10, z: -2.5, width: 0.2, depth: 25 }),
-      new Scenes.Wall({ x: -10, z: -2.5, width: 0.2, depth: 25 }),
-    ];
-    walls.forEach(wall => scene.add(wall));
-
-    const obstacles = [
-      playerMarker.getAABB(),
-      paint.getAABB(),
-      ...walls.map(wall => wall.getAABB()),
-    ];
+    const obstacles = room.getObstacles();
     
     const onResize = () => {
       camera.aspect = window.innerWidth / window.innerHeight;

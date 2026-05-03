@@ -1,21 +1,25 @@
 import * as THREE from 'three';
 import type { IAABB } from '@/types';
-
-const HEIGHT = 3;
+import { WALL_HEIGHT } from '@/constants';
 
 interface WallParams {
   x: number;
   z: number;
   width: number;
   depth: number;
+  y?: number;
+  height?: number;
 }
 
 export class Wall extends THREE.Mesh {
   private width: number;
   private depth: number;
 
-  constructor({ x, z, width, depth }: WallParams) {
-    const geometry = new THREE.BoxGeometry(width, HEIGHT, depth);
+  constructor({ x, z, width, depth, y, height }: WallParams) {
+    const wallHeight = height ?? WALL_HEIGHT;
+    const wallY = y ?? wallHeight / 2;
+
+    const geometry = new THREE.BoxGeometry(width, wallHeight, depth);
     const material = new THREE.MeshBasicMaterial({ color: 0xffffff });
     super(geometry, material);
 
@@ -25,7 +29,7 @@ export class Wall extends THREE.Mesh {
     );
     this.add(edges);
 
-    this.position.set(x, HEIGHT / 2, z);
+    this.position.set(x, wallY, z);
     this.width = width;
     this.depth = depth;
   }
