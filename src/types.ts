@@ -9,4 +9,3 @@ export interface IAABB {
   minZ: number;
   maxZ: number;
 }
-
