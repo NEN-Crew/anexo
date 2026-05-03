@@ -30,6 +30,8 @@ export class Paint extends THREE.Mesh {
       maxX: this.position.x + WIDTH / 2,
       minZ: this.position.z - DEPTH / 2,
       maxZ: this.position.z + DEPTH / 2,
+      minY: this.position.y - HEIGHT / 2,
+      maxY: this.position.y + HEIGHT / 2,
     };
   }
 

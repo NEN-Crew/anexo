@@ -14,6 +14,7 @@ interface WallParams {
 export class Wall extends THREE.Mesh {
   private width: number;
   private depth: number;
+  private height: number;
 
   constructor({ x, z, width, depth, y, height }: WallParams) {
     const wallHeight = height ?? WALL_HEIGHT;
@@ -32,6 +33,7 @@ export class Wall extends THREE.Mesh {
     this.position.set(x, wallY, z);
     this.width = width;
     this.depth = depth;
+    this.height = wallHeight;
   }
 
   getAABB(): IAABB {
@@ -40,6 +42,8 @@ export class Wall extends THREE.Mesh {
       maxX: this.position.x + this.width / 2,
       minZ: this.position.z - this.depth / 2,
       maxZ: this.position.z + this.depth / 2,
+      minY: this.position.y - this.height / 2,
+      maxY: this.position.y + this.height / 2,
     };
   }
 };

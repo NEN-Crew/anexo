@@ -197,6 +197,8 @@ export class Room extends THREE.Group {
       maxX: aabb.maxX + offsetX,
       minZ: aabb.minZ + offsetZ,
       maxZ: aabb.maxZ + offsetZ,
+      minY: aabb.minY,
+      maxY: aabb.maxY,
     });
 
     return [
