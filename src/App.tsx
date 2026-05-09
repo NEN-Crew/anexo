@@ -15,6 +15,7 @@ import * as Components from './components';
 import * as Input from './input';
 import * as Player from './player';
 import * as Scenes from './scenes';
+import { Building } from './buildingAPI';
 import type { IMouseState } from './types';
 import { CAMERA_HEIGHT } from './constants';
 
@@ -158,22 +159,22 @@ const App = () => {
     const playerMarker = new Scenes.PlayerMarker();
     const paint = new Scenes.Paint();
 
-    const room = new Scenes.Room({
-      centerX: 0,
-      centerZ: 0,
+    const building = new Building();
+    const room = building.addRoom('main', {
       width: 20,
       depth: 25,
-      openings: [
-        { wall: 'back', position: 0, width: 2, height: 2.2, bottom: 0 },
-      ],
+      playerSpawn: true,
     });
-    room.addDecoration(playerMarker);
-    room.addDecoration(paint);
+    building.addDoor(room.south, { width: 2 });
 
-    scene.add(new Scenes.Floor());
-    scene.add(room);
+    const { group, obstacles: wallObstacles, spawnPoint } = building.build();
+    const obstacles = [...wallObstacles, playerMarker.getAABB(), paint.getAABB()];
 
-    const obstacles = room.getObstacles();
+    scene.add(group);
+    scene.add(playerMarker);
+    scene.add(paint);
+
+    camera.position.copy(spawnPoint);
     
     const onResize = () => {
       camera.aspect = window.innerWidth / window.innerHeight;
