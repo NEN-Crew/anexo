@@ -1,3 +1,7 @@
+import * as THREE from 'three';
+
+import { CAMERA_HEIGHT } from '@/constants';
+
 import { Room } from './Room';
 import type { Wall } from './Wall';
 import {
@@ -8,6 +12,8 @@ import {
   InvalidDimensionsError,
   WallNotFoundError,
 } from '../errors';
+import { BuildingGraph } from '../graph';
+import { generateMeshes } from '../mesh';
 import type {
   AlignDirection,
   BuildResult,
@@ -207,18 +213,25 @@ export class Building {
    * other calls (`addRoom`, `addDoor`, `addWindow`) merely collect
    * specifications.
    *
-   * In the current commit, this is a stub that throws. Subsequent
-   * commits implement the six steps described in the API documentation:
+   * Internally, `build()` orchestrates two phases:
    *
-   *   1. Resolve room centers.
-   *   2. Build the corner-and-edge graph.
-   *   3. Merge overlapping edges.
-   *   4. Place openings.
-   *   5. Generate wall meshes.
-   *   6. Generate floors and roofs.
+   *   1. `BuildingGraph.populate` performs steps 1, 2, and 3 from the
+   *      API documentation: resolve room centers, build the corner-and-
+   *      edge graph, and merge overlapping edges.
+   *
+   *   2. `BuildingGraph.placeOpenings` performs step 4: resolve each
+   *      door and window spec to an edge and record the opening on it.
+   *
+   * Then `generateMeshes` performs steps 5 and 6: walk the graph to
+   * produce wall meshes (segmented around openings) plus collision
+   * AABBs, and walk the room specs to produce floor and roof surfaces
+   * (with rectangle subtraction for inside-rooms).
    *
    * @returns the scene group, collision obstacles, and player spawn point.
    * @throws `BuildingError` if no room declared `playerSpawn`.
+   * @throws `OverlappingRoomsError`, `AmbiguousWallError`,
+   *   `IncompatibleWallsError`, `InvalidPlacementError` for
+   *   geometry-dependent failures.
    */
   build(): BuildResult {
     if (this.spawnRoomName === undefined) {
@@ -227,9 +240,19 @@ export class Building {
       );
     }
 
-    throw new BuildingError(
-      'Building.build() is not yet implemented.',
+    const graph = new BuildingGraph();
+    graph.populate(this.roomSpecs);
+    graph.placeOpenings(this.doorSpecs, this.windowSpecs);
+    const { group, obstacles } = generateMeshes(graph, this.roomSpecs);
+
+    const spawnOffset = graph.getSpawnOffset();
+    const spawnPoint = new THREE.Vector3(
+      spawnOffset.x,
+      CAMERA_HEIGHT,
+      spawnOffset.z,
     );
+
+    return { group, obstacles, spawnPoint };
   }
 
   // --------------------------------------------------------------------------
