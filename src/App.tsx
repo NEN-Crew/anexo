@@ -15,7 +15,6 @@ import * as Components from './components';
 import * as Input from './input';
 import * as Player from './player';
 import * as Scenes from './scenes';
-import { Building } from './buildingAPI';
 import type { IMouseState } from './types';
 import { CAMERA_HEIGHT } from './constants';
 
@@ -156,23 +155,13 @@ const App = () => {
 
     const { scene, renderer, camera } = createRenderer(mount);
     
-    const playerMarker = new Scenes.PlayerMarker();
-    const paint = new Scenes.Paint();
-
-    const building = new Building();
-    const room = building.addRoom('main', {
-      width: 20,
-      depth: 25,
-      playerSpawn: true,
-    });
-    building.addDoor(room.south, { width: 2 });
-
-    const { group, obstacles: wallObstacles, spawnPoint } = building.build();
-    const obstacles = [...wallObstacles, playerMarker.getAABB(), paint.getAABB()];
+    const { buddha } = Scenes.createInteractables();
+    const { group, obstacles: wallObstacles, spawnPoint } = Scenes.createBuildings();
+    
+    const obstacles = [...wallObstacles, buddha.getAABB()];
 
     scene.add(group);
-    scene.add(playerMarker);
-    scene.add(paint);
+    scene.add(buddha);
 
     camera.position.copy(spawnPoint);
     
@@ -204,17 +193,17 @@ const App = () => {
       if (gameStartedRef.current) {
         Player.applyMovement(camera, delta, keys, mouseState, speed, obstacles);
         
-        const isNearMarker = playerMarker.isPlayerNear(camera.position);
+        const isNearMarker = buddha.isPlayerNear(camera.position);
         if (isNearMarker !== nearMarkerRef.current) {
           nearMarkerRef.current = isNearMarker;
           setNearMarker(isNearMarker);
         }
         
-        const isNearPaint = paint.isPlayerNear(camera.position);
-        if (isNearPaint !== nearPaintRef.current) {
-          nearPaintRef.current = isNearPaint;
-          setNearPaint(isNearPaint);
-        }
+        // const isNearPaint = paint.isPlayerNear(camera.position);
+        // if (isNearPaint !== nearPaintRef.current) {
+        //   nearPaintRef.current = isNearPaint;
+        //   setNearPaint(isNearPaint);
+        // }
       }
 
       renderer.render(scene, camera);

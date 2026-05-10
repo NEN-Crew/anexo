@@ -802,6 +802,30 @@ export class BuildingGraph {
     return Array.from(set);
   }
 
+  /**
+   * Names of the rooms whose walls map to this edge. After edge
+   * merging a single edge can correspond to walls from one or two
+   * rooms. Order is the order in which the walls were registered
+   * (declaration order). Duplicates (same room appearing twice via
+   * different sides on the same edge, which should never happen in
+   * practice) are removed.
+   */
+  roomsOfEdge(edgeId: number): readonly string[] {
+    const walls = this.edgeToWalls.get(edgeId);
+    if (walls === undefined) {
+      throw new BuildingError(`Internal error: unknown edge id ${edgeId}.`);
+    }
+    const seen = new Set<string>();
+    const result: string[] = [];
+    for (const w of walls) {
+      if (!seen.has(w.roomName)) {
+        seen.add(w.roomName);
+        result.push(w.roomName);
+      }
+    }
+    return result;
+  }
+
   /** Resolved center for a room (only valid after `populate`). */
   centerOf(roomName: string): RoomCenter {
     const c = this.roomCenters.get(roomName);

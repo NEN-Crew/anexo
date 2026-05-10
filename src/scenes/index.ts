@@ -1,2 +1,3 @@
-export { Paint } from "./Paint";
-export { PlayerMarker } from "./PlayerMarker";
+export { createBuildings } from "./createBuildings";
+export { createInteractables } from "./createInteractables";
+export { Interactable } from "./Interactable";

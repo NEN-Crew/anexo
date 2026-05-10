@@ -105,6 +105,16 @@ export interface RoomOptions {
   floor?: SurfaceConfig;
   /** Same shape and inheritance rules as `floor`. */
   roof?: SurfaceConfig;
+
+  /**
+   * If true (default), the four wall meshes of this room are rendered
+   * with black outline edges around each box. Set to false to turn the
+   * outlines off for this room.
+   *
+   * When a wall is shared between two rooms (e.g. an interior wall),
+   * outlines are drawn if either room enables them.
+   */
+  edgeLines?: boolean;
 }
 
 /** Options accepted by `Building.addDoor`. */

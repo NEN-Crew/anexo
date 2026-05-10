@@ -1,0 +1,1 @@
+export { createBuildings } from "./createBuildings";

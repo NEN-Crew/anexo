@@ -13,6 +13,20 @@
  * geometry, so step 5 is a straight walk over edges. Floors and roofs
  * are produced per room from the room-center map plus any inside-room
  * children that subtract their footprint from the parent's surface.
+ *
+ * Corner handling: at each end of an edge, if a perpendicular edge
+ * meets at the same corner, the edge is adjusted along its own axis
+ * by `WALL_THICKNESS / 2` to produce clean L-joints with no gap and
+ * no overlap. Vertical edges (east/west walls) extend outward past
+ * the corner; horizontal edges (north/south walls) retract inward,
+ * butting into the inside face of the perpendicular wall. With no
+ * perpendicular edge at a corner (e.g. two collinear segments split
+ * by a doorway), the end is left flush.
+ *
+ * Outline edges (when enabled): drawn per logical edge, not per
+ * segment. One outline = the wall's outer rectangle on both faces,
+ * plus a frame around each opening on both faces. Internal seams
+ * between segments (created by opening cuts) are not drawn.
  */
 
 import * as THREE from 'three';
@@ -49,6 +63,23 @@ interface WallSegment {
   height: number;
 }
 
+/**
+ * The information needed to draw outline lines for one logical edge.
+ * Computed alongside the segments so the lines come from the same
+ * (post-corner-adjustment) bounds as the meshes.
+ */
+interface EdgeOutlineInfo {
+  axis: 'horizontal' | 'vertical';
+  /** Fixed coordinate on the perpendicular axis (the wall's plane). */
+  constant: number;
+  /** Min along the running axis, post-corner-adjustment. */
+  lower: number;
+  /** Max along the running axis, post-corner-adjustment. */
+  upper: number;
+  /** Openings translated into the effective coordinate frame (positions from `lower`). */
+  openings: Opening[];
+}
+
 export function generateMeshes(
   graph: BuildingGraph,
   roomSpecs: readonly RoomSpec[],
@@ -56,13 +87,35 @@ export function generateMeshes(
   const group = new THREE.Group();
   const obstacles: IAABB[] = [];
 
+  // Build a per-room edgeLines map. Default is true (existing
+  // behavior) when a room omits the option.
+  const edgeLinesByRoom = new Map<string, boolean>();
+  for (const spec of roomSpecs) {
+    edgeLinesByRoom.set(spec.room.name, spec.options.edgeLines ?? true);
+  }
+
   // Step 5: wall meshes.
   for (const edge of graph.getEdges()) {
-    const segments = computeSegmentsForEdge(graph, edge);
+    // OR the edgeLines flag across every room that owns this edge.
+    // A merged interior wall belongs to two rooms; if either room
+    // wants outlines, the wall is rendered with outlines.
+    const owningRooms = graph.roomsOfEdge(edge.id);
+    let showEdges = false;
+    for (const roomName of owningRooms) {
+      if (edgeLinesByRoom.get(roomName) ?? true) {
+        showEdges = true;
+        break;
+      }
+    }
+
+    const { segments, outline } = computeSegmentsForEdge(graph, edge);
     for (const seg of segments) {
       const mesh = createWallMesh(seg);
       group.add(mesh);
       obstacles.push(aabbOf(seg));
+    }
+    if (showEdges) {
+      group.add(createEdgeOutline(outline));
     }
   }
 
@@ -84,23 +137,28 @@ export function generateMeshes(
  * Walk an edge and produce one segment per solid section, accounting
  * for any openings on the edge.
  *
- * For an edge with no openings, the result is a single segment running
- * the full length. With openings, the result is up to (1 + 3*N + 1)
- * segments for N openings: the gaps between/around the openings plus
- * one segment below each opening (when bottom > 0) and one above each
- * opening (when top < WALL_HEIGHT).
+ * Also returns the outline info for the edge as a whole, so the caller
+ * can draw a single outline per logical wall instead of one per segment.
  */
-function computeSegmentsForEdge(graph: BuildingGraph, edge: Edge): WallSegment[] {
+function computeSegmentsForEdge(
+  graph: BuildingGraph,
+  edge: Edge,
+): { segments: WallSegment[]; outline: EdgeOutlineInfo } {
   const geom = graph.geometryOf(edge.id);
   const fromCorner = graph.getCorner(edge.fromCorner);
   const toCorner = graph.getCorner(edge.toCorner);
   const segments: WallSegment[] = [];
 
-  // Convert a (positionAlongEdge, lengthAlongEdge, y, height) tuple
-  // into a world-space WallSegment. Position is measured from
-  // `min` (the smaller varying-axis value), regardless of from/to
-  // direction.
-  const lower = geom.min;
+  // Compute per-end adjustments along the running axis. Positive values
+  // grow the edge outward past the corner; negative values retract it
+  // inward.
+  const { adjustMin, adjustMax } = getCornerAdjustments(graph, edge, geom);
+
+  // Effective bounds along the running axis after corner adjustments.
+  const lower = geom.min - adjustMin;
+  const upper = geom.min + geom.length + adjustMax;
+  const effectiveLength = upper - lower;
+
   const emit = (
     posMin: number,
     posMax: number,
@@ -132,50 +190,49 @@ function computeSegmentsForEdge(graph: BuildingGraph, edge: Edge): WallSegment[]
   };
 
   // Openings are stored on the edge with `position` measured from
-  // `fromCorner`. For an edge whose from->to direction matches the
-  // ascending varying axis (e.g., from west corner to east corner),
-  // `position` is identical to "distance from min". When from->to
-  // runs the other way, we have to flip.
+  // `fromCorner`. Translate them into the effective coordinate system
+  // (where 0 == lower) by accounting for from/to direction and the
+  // min-end corner adjustment.
   const fromIsMin =
     geom.axis === 'horizontal'
       ? fromCorner.x <= toCorner.x
       : fromCorner.z <= toCorner.z;
 
-  // Sort openings along the running axis from `min` to `max`.
   const openingsAlongAxis: Opening[] = edge.openings
     .map((o) => {
-      const positionFromMin = fromIsMin ? o.position : geom.length - o.position;
-      return { ...o, position: positionFromMin };
+      const positionFromGeomMin = fromIsMin
+        ? o.position
+        : geom.length - o.position;
+      const positionFromLower = positionFromGeomMin + adjustMin;
+      return { ...o, position: positionFromLower };
     })
     .sort((a, b) => a.position - b.position);
 
+  const outline: EdgeOutlineInfo = {
+    axis: geom.axis,
+    constant: geom.constant,
+    lower,
+    upper,
+    openings: openingsAlongAxis,
+  };
+
   if (openingsAlongAxis.length === 0) {
-    // Solid wall: one segment from min to max, full height.
-    emit(lower, lower + geom.length, WALL_HEIGHT / 2, WALL_HEIGHT);
-    return segments;
+    emit(lower, lower + effectiveLength, WALL_HEIGHT / 2, WALL_HEIGHT);
+    return { segments, outline };
   }
 
-  // For each opening, emit:
-  //   - the gap between the previous boundary and the opening's left side
-  //   - a sub-segment below the opening (if bottom > 0)
-  //   - a sub-segment above the opening (if top < WALL_HEIGHT)
-  //
-  // Then close with the gap from the last opening's right side to max.
   let cursor = lower;
   for (const o of openingsAlongAxis) {
     const halfW = o.width / 2;
     const openingMin = lower + o.position - halfW;
     const openingMax = lower + o.position + halfW;
 
-    // Gap before the opening at full height.
     emit(cursor, openingMin, WALL_HEIGHT / 2, WALL_HEIGHT);
 
-    // Below the opening.
     if (o.bottom > EPS) {
       emit(openingMin, openingMax, o.bottom / 2, o.bottom);
     }
 
-    // Above the opening.
     const top = o.bottom + o.height;
     if (top < WALL_HEIGHT - EPS) {
       const aboveHeight = WALL_HEIGHT - top;
@@ -184,10 +241,53 @@ function computeSegmentsForEdge(graph: BuildingGraph, edge: Edge): WallSegment[]
 
     cursor = openingMax;
   }
-  // Final gap.
-  emit(cursor, lower + geom.length, WALL_HEIGHT / 2, WALL_HEIGHT);
+  emit(cursor, lower + effectiveLength, WALL_HEIGHT / 2, WALL_HEIGHT);
 
-  return segments;
+  return { segments, outline };
+}
+
+/**
+ * For each end of `edge` (the min end and the max end along the running
+ * axis), decide how to adjust the edge's length at that end.
+ *
+ * - Vertical edges extend outward by `WALL_THICKNESS / 2` at any end
+ *   where a perpendicular (horizontal) edge meets at the shared corner.
+ * - Horizontal edges retract inward by `WALL_THICKNESS / 2` at any end
+ *   where a perpendicular (vertical) edge meets at the shared corner.
+ * - Otherwise (no perpendicular edge at the corner), the end stays flush.
+ */
+function getCornerAdjustments(
+  graph: BuildingGraph,
+  edge: Edge,
+  geom: ReturnType<BuildingGraph['geometryOf']>,
+): { adjustMin: number; adjustMax: number } {
+  const fromCorner = graph.getCorner(edge.fromCorner);
+  const toCorner = graph.getCorner(edge.toCorner);
+
+  const fromIsMin =
+    geom.axis === 'horizontal'
+      ? fromCorner.x <= toCorner.x
+      : fromCorner.z <= toCorner.z;
+  const minCornerId = fromIsMin ? edge.fromCorner : edge.toCorner;
+  const maxCornerId = fromIsMin ? edge.toCorner : edge.fromCorner;
+
+  const perpendicularAxis = geom.axis === 'horizontal' ? 'vertical' : 'horizontal';
+  const sign = geom.axis === 'vertical' ? +1 : -1;
+  const half = WALL_THICKNESS / 2;
+
+  const hasPerpendicularAt = (cornerId: number): boolean => {
+    for (const other of graph.getEdges()) {
+      if (other.id === edge.id) continue;
+      if (other.fromCorner !== cornerId && other.toCorner !== cornerId) continue;
+      if (graph.geometryOf(other.id).axis === perpendicularAxis) return true;
+    }
+    return false;
+  };
+
+  return {
+    adjustMin: hasPerpendicularAt(minCornerId) ? sign * half : 0,
+    adjustMax: hasPerpendicularAt(maxCornerId) ? sign * half : 0,
+  };
 }
 
 function createWallMesh(seg: WallSegment): THREE.Mesh {
@@ -195,13 +295,88 @@ function createWallMesh(seg: WallSegment): THREE.Mesh {
   const material = new THREE.MeshBasicMaterial({ color: 0xffffff });
   const mesh = new THREE.Mesh(geometry, material);
   mesh.position.set(seg.x, seg.y, seg.z);
-
-  const edges = new THREE.LineSegments(
-    new THREE.EdgesGeometry(geometry),
-    new THREE.LineBasicMaterial({ color: 0x000000 }),
-  );
-  mesh.add(edges);
   return mesh;
+}
+
+/**
+ * Build outline lines for one logical edge.
+ *
+ * Drawn on both the front and back faces of the wall (offset by
+ * ±WALL_THICKNESS/2 on the perpendicular axis):
+ *   - the wall's outer rectangle (top, bottom, two verticals at the ends)
+ *   - one rectangle around each opening (top, bottom, two verticals)
+ *
+ * No lines along the wall's thickness; just the front and back face
+ * silhouettes plus opening frames.
+ */
+function createEdgeOutline(info: EdgeOutlineInfo): THREE.LineSegments {
+  const { axis, constant, lower, upper, openings } = info;
+  const halfT = WALL_THICKNESS / 2;
+  const points: number[] = [];
+
+  for (const faceOffset of [-halfT, +halfT]) {
+    pushRectOnFace(
+      points,
+      axis,
+      constant + faceOffset,
+      lower,
+      upper,
+      0,
+      WALL_HEIGHT,
+    );
+    for (const o of openings) {
+      const halfW = o.width / 2;
+      const openingMin = lower + o.position - halfW;
+      const openingMax = lower + o.position + halfW;
+      const openingTop = o.bottom + o.height;
+      pushRectOnFace(
+        points,
+        axis,
+        constant + faceOffset,
+        openingMin,
+        openingMax,
+        o.bottom,
+        openingTop,
+      );
+    }
+  }
+
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute(
+    'position',
+    new THREE.Float32BufferAttribute(points, 3),
+  );
+  const material = new THREE.LineBasicMaterial({ color: 0x000000 });
+  return new THREE.LineSegments(geometry, material);
+}
+
+/**
+ * Push the four lines (top, bottom, two verticals) of a rectangle that
+ * lies on the wall's plane. `axis` is the wall's running axis;
+ * `planeCoord` is the perpendicular-axis coordinate of the face;
+ * `[runMin, runMax]` and `[yMin, yMax]` define the rectangle.
+ */
+function pushRectOnFace(
+  out: number[],
+  axis: 'horizontal' | 'vertical',
+  planeCoord: number,
+  runMin: number,
+  runMax: number,
+  yMin: number,
+  yMax: number,
+): void {
+  const pointAt = (run: number, y: number): [number, number, number] =>
+    axis === 'horizontal' ? [run, y, planeCoord] : [planeCoord, y, run];
+
+  const bl = pointAt(runMin, yMin);
+  const br = pointAt(runMax, yMin);
+  const tl = pointAt(runMin, yMax);
+  const tr = pointAt(runMax, yMax);
+
+  out.push(...bl, ...br); // bottom
+  out.push(...tl, ...tr); // top
+  out.push(...bl, ...tl); // left vertical
+  out.push(...br, ...tr); // right vertical
 }
 
 function aabbOf(seg: WallSegment): IAABB {
@@ -239,15 +414,9 @@ function computeSurfaces(
   graph: BuildingGraph,
   roomSpecs: readonly RoomSpec[],
 ): Surface[] {
-  // For each room: its outer rectangle (interior + walls), minus the
-  // outer rectangles of every direct inside-child that has its own
-  // surface declared (or uses the default if the parent has no
-  // surface). Surfaces inherit when omitted on an inside-child.
   const specByName = new Map<string, RoomSpec>();
   for (const spec of roomSpecs) specByName.set(spec.room.name, spec);
 
-  // Each inside-room subtracts its rect from its parent's surface.
-  // Build child lists per parent.
   const childrenOf = new Map<string, RoomSpec[]>();
   for (const spec of roomSpecs) {
     if (spec.options.inside === undefined) continue;
@@ -273,15 +442,9 @@ function computeSurfaces(
       maxZ: center.z + halfD,
     };
 
-    // Resolve effective floor/roof config. Inside-rooms inherit from
-    // the parent if they omit the option; outermost rooms fall back to
-    // the default.
     const floorCfg = resolveSurfaceConfig(spec, specByName, 'floor');
     const roofCfg = resolveSurfaceConfig(spec, specByName, 'roof');
 
-    // Subtract every direct inside-child's footprint from this room's
-    // surface. Each subtraction replaces the current rectangle list
-    // with up to four smaller rectangles.
     const children = childrenOf.get(spec.room.name) ?? [];
     let floorRects: Rect[] = [outerRect];
     let roofRects: Rect[] = [outerRect];
@@ -318,7 +481,6 @@ function resolveSurfaceConfig(
   const direct = spec.options[field];
   if (direct !== undefined) return direct;
 
-  // Walk the inside-chain upward looking for a defined surface.
   let cur: RoomSpec | undefined = spec;
   while (cur !== undefined) {
     if (cur.options[field] !== undefined) return cur.options[field]!;
@@ -328,13 +490,7 @@ function resolveSurfaceConfig(
   return DEFAULT_SURFACE;
 }
 
-/**
- * Subtract `inner` from `outer`. If `inner` is fully outside `outer`,
- * returns `[outer]`. If they overlap, returns up to four strips that
- * tile the non-overlapping region.
- */
 function subtractRect(outer: Rect, inner: Rect): Rect[] {
-  // Clamp inner to outer; if the clamped rect is empty there is no overlap.
   const clipMinX = Math.max(outer.minX, inner.minX);
   const clipMaxX = Math.min(outer.maxX, inner.maxX);
   const clipMinZ = Math.max(outer.minZ, inner.minZ);
@@ -345,7 +501,6 @@ function subtractRect(outer: Rect, inner: Rect): Rect[] {
 
   const strips: Rect[] = [];
 
-  // North strip (smaller Z): from outer.minZ to clipMinZ across full width.
   if (clipMinZ - outer.minZ > EPS) {
     strips.push({
       minX: outer.minX,
@@ -354,7 +509,6 @@ function subtractRect(outer: Rect, inner: Rect): Rect[] {
       maxZ: clipMinZ,
     });
   }
-  // South strip (larger Z): from clipMaxZ to outer.maxZ across full width.
   if (outer.maxZ - clipMaxZ > EPS) {
     strips.push({
       minX: outer.minX,
@@ -363,7 +517,6 @@ function subtractRect(outer: Rect, inner: Rect): Rect[] {
       maxZ: outer.maxZ,
     });
   }
-  // West strip (smaller X): inside the inner's z-range, from outer.minX to clipMinX.
   if (clipMinX - outer.minX > EPS) {
     strips.push({
       minX: outer.minX,
@@ -372,7 +525,6 @@ function subtractRect(outer: Rect, inner: Rect): Rect[] {
       maxZ: clipMaxZ,
     });
   }
-  // East strip (larger X): inside the inner's z-range, from clipMaxX to outer.maxX.
   if (outer.maxX - clipMaxX > EPS) {
     strips.push({
       minX: clipMaxX,
@@ -396,15 +548,8 @@ function createSurfacePlane(surface: Surface): THREE.Group {
     new THREE.PlaneGeometry(width, depth),
     new THREE.MeshBasicMaterial({ color: new THREE.Color(config.color) }),
   );
-  // Plane geometry is defined in the X-Y plane by default; rotate so it
-  // lies in the X-Z plane facing up. For the roof, we still want it to
-  // face down (visible from inside), but a single-sided material won't
-  // matter for a solid roof in this aesthetic; we rotate the same way
-  // either way to keep grid orientation consistent.
   plane.rotation.x = -Math.PI / 2;
   plane.position.set(centerX, y, centerZ);
-  // Push roofs ever so slightly down to avoid z-fighting if anything
-  // else lands at the same height.
   if (isRoof) plane.position.y = y;
   group.add(plane);
 
@@ -422,8 +567,6 @@ function createGridLines(
   depth: number,
   grid: NonNullable<SurfaceConfig['grid']>,
 ): THREE.LineSegments {
-  // Pick the number of divisions on the larger axis; scale the smaller
-  // axis proportionally so cells are square.
   const larger = Math.max(width, depth);
   const requestedDivisions =
     grid.divisions ?? Math.max(1, Math.floor(larger));
