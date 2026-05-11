@@ -27,33 +27,22 @@ import type {
 } from '../types';
 
 /**
- * The top-level container for an authored building.
+ * Top-level container for an authored building.
  *
- * Authoring proceeds in two phases:
+ * Authoring is split into two phases:
  *
- *   1. **Declaration.** Call `addRoom`, `addDoor`, and `addWindow` to
- *      record the building's structure. These calls **collect
- *      specifications**. They do not compute coordinates, build a graph,
- *      or produce meshes. The only validation they perform is what is
- *      detectable from the call alone (name uniqueness, positive
- *      dimensions, valid `align` direction, walls belonging to this
+ *   1. **Declaration.** `addRoom`, `addDoor`, and `addWindow` collect
+ *      specifications. They do not compute coordinates or produce meshes,
+ *      and only perform validation that is detectable from the call alone
+ *      (name uniqueness, positive dimensions, walls belonging to this
  *      building).
  *
- *   2. **Resolution.** Call `build()`. This single function does **all**
- *      the geometry: resolves room centers, builds the corner-and-edge
- *      graph, merges overlapping edges, places openings, and produces
- *      wall, floor, and roof meshes. It returns the Three.js group,
- *      collision obstacles, and player spawn point.
+ *   2. **Resolution.** `build()` resolves centers, builds the corner-and-
+ *      edge graph, merges overlapping edges, places openings, and produces
+ *      wall, floor, and roof meshes.
  *
- * This separation is the central design choice of the API. A `Room`
- * returned from `addRoom` is a handle that carries identity and
- * dimensions but no world coordinates; world coordinates only exist
- * after `build()`.
- *
- * In the current implementation, only the declaration phase is wired up.
- * `build()` is a stub; subsequent commits add the resolution phase in
- * six steps (resolve centers, build graph, merge edges, place openings,
- * generate wall meshes, generate floors and roofs).
+ * A `Room` returned from `addRoom` carries identity and dimensions but no
+ * world coordinates; those only exist after `build()`.
  */
 export class Building {
   private readonly rooms = new Map<string, Room>();
@@ -66,14 +55,8 @@ export class Building {
   /**
    * Record a room specification on the building.
    *
-   * This call performs only the validation that can be done from the
-   * call alone. It does not compute the room's position, register
-   * anything in a graph, or produce meshes. World coordinates are
-   * computed by `build()`.
-   *
-   * @returns a `Room` handle. Use its `north`, `south`, `east`, `west`
-   *   properties as anchors for subsequent `addRoom`, `addDoor`, and
-   *   `addWindow` calls.
+   * @returns a `Room` handle. Its `north`/`south`/`east`/`west` walls
+   *   serve as anchors for subsequent `addRoom`/`addDoor`/`addWindow` calls.
    * @throws `DuplicateRoomNameError` if `name` is already used.
    * @throws `InvalidDimensionsError` if `width` or `depth` is non-positive.
    * @throws `WallNotFoundError` if `attach` references a wall whose room
@@ -135,13 +118,10 @@ export class Building {
   }
 
   /**
-   * Record a door specification on one or two walls.
-   *
-   * This call only collects the specification. The wall reference is not
-   * resolved to an edge here; that resolution happens during `build()`,
-   * after edge merging. As a result, errors that depend on the resolved
-   * geometry (`AmbiguousWallError`, `IncompatibleWallsError`,
-   * `InvalidPlacementError`) fire from `build()`, not from this call.
+   * Record a door specification on one or two walls. The wall reference is
+   * resolved during `build()`, so geometry-dependent errors
+   * (`AmbiguousWallError`, `IncompatibleWallsError`, `InvalidPlacementError`)
+   * fire from `build()`, not from here.
    *
    * @throws `WallNotFoundError` if a wall reference's room does not
    *   belong to this building.
@@ -167,11 +147,9 @@ export class Building {
   }
 
   /**
-   * Record a window specification on one or two walls.
-   *
-   * Same semantics as `addDoor`, with different default sizing and a
-   * `bottom` field for the distance from the floor to the bottom of the
-   * window.
+   * Record a window specification on one or two walls. Same semantics as
+   * `addDoor`, with different defaults and a `bottom` field for the
+   * distance from the floor to the bottom of the window.
    *
    * @throws `WallNotFoundError` if a wall reference's room does not
    *   belong to this building.
@@ -197,35 +175,14 @@ export class Building {
     this.windowSpecs.push({ wallA, wallB, options });
   }
 
-  /**
-   * Look up a room by name. Returns `undefined` if no room with that
-   * name has been added to this building.
-   */
+  /** Look up a room by name. Returns `undefined` if no such room exists. */
   getRoom(name: string): Room | undefined {
     return this.rooms.get(name);
   }
 
   /**
    * Resolve the collected specifications into Three.js objects and
-   * collision data.
-   *
-   * This is the only function in the API that performs geometry. All
-   * other calls (`addRoom`, `addDoor`, `addWindow`) merely collect
-   * specifications.
-   *
-   * Internally, `build()` orchestrates two phases:
-   *
-   *   1. `BuildingGraph.populate` performs steps 1, 2, and 3 from the
-   *      API documentation: resolve room centers, build the corner-and-
-   *      edge graph, and merge overlapping edges.
-   *
-   *   2. `BuildingGraph.placeOpenings` performs step 4: resolve each
-   *      door and window spec to an edge and record the opening on it.
-   *
-   * Then `generateMeshes` performs steps 5 and 6: walk the graph to
-   * produce wall meshes (segmented around openings) plus collision
-   * AABBs, and walk the room specs to produce floor and roof surfaces
-   * (with rectangle subtraction for inside-rooms).
+   * collision data. This is the only call that produces geometry.
    *
    * @returns the scene group, collision obstacles, and player spawn point.
    * @throws `BuildingError` if no room declared `playerSpawn`.
@@ -256,7 +213,7 @@ export class Building {
   }
 
   // --------------------------------------------------------------------------
-  // Internal accessors used by tests and future build steps.
+  // Internal accessors (used by tests and future build steps)
   // --------------------------------------------------------------------------
 
   /** @internal */
@@ -287,10 +244,8 @@ export class Building {
     wallBOrOptions: Wall | TOptions | undefined,
     maybeOptions: TOptions | undefined,
   ): { wallB: Wall | undefined; options: TOptions } {
-    // The two-wall overload places the second wall in the second slot.
-    // The one-wall overload places options in the second slot. We
-    // distinguish by structural shape: a `Wall` always has a `side`
-    // string and a `room` reference, neither of which appear on a
+    // Distinguish the two overloads by structural shape: a Wall has a
+    // `side` string and a `room` reference, neither of which appear on a
     // door/window options object.
     if (this.isWall(wallBOrOptions)) {
       return {

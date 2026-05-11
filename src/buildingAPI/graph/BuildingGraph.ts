@@ -1,41 +1,15 @@
 /**
- * The internal data structure that turns a list of room, door, and
- * window specifications into a merged corner-and-edge graph with
- * openings placed on edges.
+ * Internal data structure that turns a list of room, door, and window
+ * specifications into a merged corner-and-edge graph with openings placed
+ * on edges. Constructed inside `Building.build()` and lives only for the
+ * duration of that call.
  *
- * `BuildingGraph` is constructed inside `Building.build()` and lives for
- * the duration of that call. It is not part of the public API, but it
- * is the single source of truth for geometry during the build.
+ * Lifecycle:
+ *   1. `populate(roomSpecs)`        — resolve centers, build edges, merge overlaps.
+ *   2. `placeOpenings(doors, windows)` — resolve each opening to an edge.
+ *   3. The mesh generator reads the graph via the read-only accessors below.
  *
- * Lifecycle (one method per step from the API documentation):
- *
- *   1. `populate(roomSpecs)` performs steps 1, 2, and 3 from the doc:
- *      resolves room centers, builds the corner-and-edge graph, and
- *      merges overlapping edges.
- *
- *   2. `placeOpenings(doorSpecs, windowSpecs)` performs step 4: resolves
- *      each opening spec to an edge and records the opening on it.
- *
- *   3. The mesh generator reads the resulting state via the read-only
- *      accessors at the bottom of this class.
- *
- * Design notes:
- *
- *   - **Deduplicating corner insert.** `addCorner(x, z)` returns the id
- *     of an existing corner at that position if one is already present,
- *     instead of creating a duplicate. This eliminates the need for a
- *     separate "welding" pass that an incremental design would require.
- *
- *   - **Wall-to-edges lookup.** A bookkept map records which edges
- *     correspond to each `(room, side)`. The map is updated as edges
- *     are split or merged, so step 4 can resolve a wall reference in
- *     O(1) instead of scanning the whole graph by geometry.
- *
- *   - **Float comparison.** Positions and lengths use a small epsilon
- *     for equality. Corner deduplication, edge-overlap detection, and
- *     opening-fits-on-edge checks all go through `nearlyEqual` /
- *     `nearlyZero`. The epsilon is chosen so realistic room dimensions
- *     never produce false positives.
+ * Coordinate convention: north = -Z, south = +Z, east = +X, west = -X.
  */
 
 import { WALL_HEIGHT } from '@/constants';
@@ -76,7 +50,6 @@ interface RoomCenter {
   z: number;
 }
 
-/** Identifies a wall position across the graph, room object plus side. */
 interface WallKey {
   roomName: string;
   side: WallSide;
@@ -94,20 +67,13 @@ export class BuildingGraph {
   private nextEdgeId = 1;
   private readonly corners = new Map<number, Corner>();
   private readonly edges = new Map<number, Edge>();
-
-  /** Resolved (centerX, centerZ) per room name. Filled in step 1. */
   private readonly roomCenters = new Map<string, RoomCenter>();
 
-  /**
-   * `(roomName, side)` -> set of edge ids currently representing that
-   * wall. A single wall maps to exactly one edge initially; merging may
-   * map it to several. The reverse map (`edgeId -> WallKey[]`) is kept
-   * in sync.
-   */
+  // Bidirectional mapping between (room, side) walls and their edge ids.
+  // Splits and merges keep both maps in sync so wall lookups stay O(1).
   private readonly wallToEdges = new Map<string, Set<number>>();
   private readonly edgeToWalls = new Map<number, WallKey[]>();
 
-  /** Spawn point in the local frame of the spawn room (defaults to origin). */
   private spawnOffset: { x: number; z: number } = { x: 0, z: 0 };
 
   // ==========================================================================
@@ -115,7 +81,7 @@ export class BuildingGraph {
   // ==========================================================================
 
   /**
-   * Steps 1, 2, and 3 from the API documentation.
+   * Resolve room centers, contribute corners and edges, merge overlaps.
    *
    *   1. Walk the room specs in declaration order. For each room,
    *      compute the world-space `(centerX, centerZ)` from `attach`,
@@ -126,7 +92,7 @@ export class BuildingGraph {
    *      insert.
    *   3. Walk every pair of edges that lie on the same line and overlap;
    *      split and merge them so no two edges occupy the same space.
-   */
+*/
   populate(roomSpecs: readonly RoomSpec[]): void {
     this.resolveCenters(roomSpecs);
     this.checkRoomOverlaps(roomSpecs);
@@ -143,9 +109,8 @@ export class BuildingGraph {
       const { room, options } = spec;
 
       if (options.playerSpawn !== undefined) {
-        // The spawn room sits at world origin. The optional
-        // `playerSpawn: { x, z }` is recorded separately and used to
-        // produce the final spawn point; it does not move the room.
+        // The spawn room sits at world origin; an explicit `playerSpawn`
+        // object only adjusts where the player appears within it.
         this.roomCenters.set(room.name, { x: 0, z: 0 });
         if (options.playerSpawn !== true) {
           this.spawnOffset = {
@@ -156,20 +121,13 @@ export class BuildingGraph {
         continue;
       }
 
-      // Validation in addRoom guarantees attach and align are present
-      // when playerSpawn is not.
       const parentWall = options.attach!;
       const align = options.align!;
       const parentCenter = this.roomCenters.get(parentWall.room.name);
       if (parentCenter === undefined) {
-        // This should be unreachable: validation in addRoom requires
-        // the parent wall's room to belong to this building, and rooms
-        // are processed in declaration order. Defend against it anyway
-        // so a bug here surfaces clearly instead of silently producing
-        // NaN coordinates.
         throw new BuildingError(
           `Internal error: parent room '${parentWall.room.name}' has no resolved center ` +
-            `when placing '${room.name}'. This indicates a bug in BuildingGraph.populate.`,
+            `when placing '${room.name}'.`,
         );
       }
 
@@ -180,12 +138,9 @@ export class BuildingGraph {
         parentSide: parentWall.side,
         align,
         offset: options.offset ?? 0,
-        // `inside` only changes the geometry when the inside-parent is
-        // the same room as the attach-parent. When they differ
-        // (e.g., `inside: hangar, attach: entrance.north`), `inside`
-        // is purely a semantic declaration affecting the overlap
-        // check and surface inheritance; it does not change where
-        // the room sits relative to its attach-parent.
+        // `inside` is only geometrically meaningful when the inside-parent
+        // is the same room as the attach-parent. Otherwise it is purely a
+        // semantic declaration for the overlap check.
         flushWithParent:
           options.inside !== undefined &&
           options.inside.name === parentWall.room.name,
@@ -194,13 +149,9 @@ export class BuildingGraph {
     }
   }
 
-  // --------------------------------------------------------------------------
-  // Overlap check (still part of step 1 in the doc)
-  // --------------------------------------------------------------------------
-
   private checkRoomOverlaps(roomSpecs: readonly RoomSpec[]): void {
-    // Footprints that are explicitly nested via `inside` are allowed to
-    // overlap. Anything else that overlaps is an error.
+    // Rooms nested via `inside` (directly or transitively) are allowed to
+    // overlap their parent's footprint. Anything else that overlaps is an error.
     const insideOf = new Map<string, string>();
     for (const spec of roomSpecs) {
       if (spec.options.inside !== undefined) {
@@ -209,9 +160,6 @@ export class BuildingGraph {
     }
 
     const isInsideOf = (a: string, b: string): boolean => {
-      // Walk the inside-chain from `a` upward; return true if `b`
-      // appears on the chain. Handles transitive inside relationships
-      // (e.g., bathroom1 inside bathroomArea inside hangar).
       let cur: string | undefined = insideOf.get(a);
       while (cur !== undefined) {
         if (cur === b) return true;
@@ -237,14 +185,10 @@ export class BuildingGraph {
       for (let j = i + 1; j < footprints.length; j++) {
         const a = footprints[i];
         const b = footprints[j];
-        const overlapX =
-          a.minX < b.maxX - EPS && b.minX < a.maxX - EPS;
-        const overlapZ =
-          a.minZ < b.maxZ - EPS && b.minZ < a.maxZ - EPS;
+        const overlapX = a.minX < b.maxX - EPS && b.minX < a.maxX - EPS;
+        const overlapZ = a.minZ < b.maxZ - EPS && b.minZ < a.maxZ - EPS;
         if (!overlapX || !overlapZ) continue;
-
         if (isInsideOf(a.name, b.name) || isInsideOf(b.name, a.name)) continue;
-
         throw new OverlappingRoomsError(a.name, b.name);
       }
     }
@@ -258,11 +202,9 @@ export class BuildingGraph {
     for (const spec of roomSpecs) {
       const center = this.roomCenters.get(spec.room.name)!;
 
-      // Corners sit at the centerline where walls meet. A room with
-      // width W and centerX cx has its outer corners at
-      //   cx ± (W/2 + WALL_THICKNESS/2)
-      // so two adjacent rooms whose interior faces are flush share
-      // corner positions exactly.
+      // Corners sit on the wall centerline. Including half the wall
+      // thickness on each side ensures adjacent rooms share corner positions
+      // exactly, which is what `addCorner`'s deduplication relies on.
       const halfW = spec.room.width / 2 + WALL_THICKNESS / 2;
       const halfD = spec.room.depth / 2 + WALL_THICKNESS / 2;
 
@@ -271,10 +213,8 @@ export class BuildingGraph {
       const neCorner = this.addCorner(center.x + halfW, center.z - halfD);
       const nwCorner = this.addCorner(center.x - halfW, center.z - halfD);
 
-      // Each side gets one edge. The orientation of the corner pair
-      // doesn't affect mesh geometry, but we keep a consistent
-      // convention (west-to-east for horizontal walls, south-to-north
-      // for vertical walls) so downstream code can rely on it.
+      // Horizontal walls run west-to-east, vertical walls south-to-north.
+      // Downstream code relies on this convention.
       const northEdge = this.addEdge(nwCorner, neCorner);
       const eastEdge = this.addEdge(seCorner, neCorner);
       const southEdge = this.addEdge(swCorner, seCorner);
@@ -292,14 +232,10 @@ export class BuildingGraph {
   // --------------------------------------------------------------------------
 
   private mergeOverlappingEdges(): void {
-    // The naive approach: scan every pair of edges. For dozens of rooms
-    // this is fine; for thousands a spatial index would be needed. The
-    // API has no plans to scale that far (see the doc's "Open
-    // questions" section).
-    //
-    // We restart the scan from scratch every time we modify the graph,
-    // because splits and merges invalidate the edge id list. This is
-    // O(n^3) worst case but n is small and the constant is tiny.
+    // O(n^3) worst case; Might need refactoring. 
+    // n is small (dozens of rooms) so this is fine.
+    // Splits invalidate the edge id list, so we restart the scan after every
+    // modification.
     let changed = true;
     let safety = 10000;
     while (changed && safety-- > 0) {
@@ -319,76 +255,49 @@ export class BuildingGraph {
       }
     }
     if (safety <= 0) {
-      // Defensive: should be unreachable for well-formed input.
-      throw new BuildingError(
-        'Internal error: edge merging failed to converge. This indicates a bug in BuildingGraph.mergeOverlappingEdges.',
-      );
+      throw new BuildingError('Internal error: edge merging failed to converge.');
     }
   }
 
   /**
-   * If edges `a` and `b` lie on the same line and overlap, split and/or
-   * merge them so the result has no overlap. Returns true if anything
-   * changed.
-   *
-   * Three cases handled:
-   *   - Identical endpoints: merge into one edge.
-   *   - One contains the other: split the larger at the smaller's
-   *     endpoints, then merge the middle piece.
-   *   - Partial overlap: split both at the overlap boundaries, then
-   *     merge the overlapping portions.
+   * If `a` and `b` lie on the same line and overlap, split and/or merge them
+   * so the result has no overlap. Returns true if anything changed.
    */
   private tryReconcile(aId: number, bId: number): boolean {
     const aGeom = this.geometryOf(aId);
     const bGeom = this.geometryOf(bId);
 
-    // Different orientations or different fixed-axis values: no overlap.
     if (aGeom.axis !== bGeom.axis) return false;
     if (!nearlyEqual(aGeom.constant, bGeom.constant)) return false;
 
-    // No overlap on the varying axis.
     const overlapMin = Math.max(aGeom.min, bGeom.min);
     const overlapMax = Math.min(aGeom.max, bGeom.max);
     if (overlapMax - overlapMin < EPS) return false;
 
-    // Identical: simple merge.
-    if (
-      nearlyEqual(aGeom.min, bGeom.min) &&
-      nearlyEqual(aGeom.max, bGeom.max)
-    ) {
+    // Identical endpoints: merge directly.
+    if (nearlyEqual(aGeom.min, bGeom.min) && nearlyEqual(aGeom.max, bGeom.max)) {
       this.mergeEdgeInto(bId, aId);
       return true;
     }
 
-    // Split A at every B-endpoint that falls strictly inside A.
+    // Otherwise split whichever edge has the other's endpoint(s) inside it,
+    // then let the next iteration pick up the now-identical pieces.
     const splitAt: number[] = [];
-    if (bGeom.min > aGeom.min + EPS && bGeom.min < aGeom.max - EPS) {
-      splitAt.push(bGeom.min);
-    }
-    if (bGeom.max > aGeom.min + EPS && bGeom.max < aGeom.max - EPS) {
-      splitAt.push(bGeom.max);
-    }
+    if (bGeom.min > aGeom.min + EPS && bGeom.min < aGeom.max - EPS) splitAt.push(bGeom.min);
+    if (bGeom.max > aGeom.min + EPS && bGeom.max < aGeom.max - EPS) splitAt.push(bGeom.max);
     if (splitAt.length > 0) {
       this.splitEdge(aId, splitAt);
       return true;
     }
 
-    // Split B at every A-endpoint that falls strictly inside B.
     const splitB: number[] = [];
-    if (aGeom.min > bGeom.min + EPS && aGeom.min < bGeom.max - EPS) {
-      splitB.push(aGeom.min);
-    }
-    if (aGeom.max > bGeom.min + EPS && aGeom.max < bGeom.max - EPS) {
-      splitB.push(aGeom.max);
-    }
+    if (aGeom.min > bGeom.min + EPS && aGeom.min < bGeom.max - EPS) splitB.push(aGeom.min);
+    if (aGeom.max > bGeom.min + EPS && aGeom.max < bGeom.max - EPS) splitB.push(aGeom.max);
     if (splitB.length > 0) {
       this.splitEdge(bId, splitB);
       return true;
     }
 
-    // Both endpoints already match somewhere; the identical-merge case
-    // above should have caught a true match. If we get here, the
-    // shared portion is degenerate (zero length) and we ignore it.
     return false;
   }
 
@@ -396,12 +305,7 @@ export class BuildingGraph {
   // Step 4: place openings
   // ==========================================================================
 
-  /**
-   * Step 4 from the API documentation. Walk the door and window specs
-   * in declaration order. Each spec's wall reference is resolved to a
-   * single edge via `flush`/`offset` disambiguation if needed; the
-   * opening is then computed in the edge's local frame and recorded.
-   */
+  /** Resolve each door and window spec to an edge and record the opening. */
   placeOpenings(
     doorSpecs: readonly DoorSpec[],
     windowSpecs: readonly WindowSpec[],
@@ -444,8 +348,6 @@ export class BuildingGraph {
   }): void {
     const aEdges = this.edgesForWall(args.wallA);
     if (aEdges.length === 0) {
-      // Validation in addRoom prevents a wall from having zero edges,
-      // unless populate failed silently. Defensive only.
       throw new BuildingError(
         `Internal error: wall ${wallKeyToString(wallKeyOf(args.wallA))} resolved to no edges.`,
       );
@@ -475,9 +377,7 @@ export class BuildingGraph {
     const edge = this.edges.get(chosenEdgeId)!;
     const geom = this.geometryOf(chosenEdgeId);
 
-    // Compute the opening's center along the edge in the edge's local
-    // frame ("position" = distance from fromCorner to the opening's
-    // center).
+    // Opening's position is its center's distance from the edge's fromCorner.
     let position: number;
     if (args.flush !== undefined) {
       position = this.computeFlushPosition({
@@ -490,8 +390,6 @@ export class BuildingGraph {
       position = geom.length / 2 + (args.offset ?? 0);
     }
 
-    // Validate placement: opening must fit on the edge and not overlap
-    // any opening already on it.
     const halfW = args.width / 2;
     if (position - halfW < -EPS) {
       throw new InvalidPlacementError(
@@ -511,17 +409,15 @@ export class BuildingGraph {
           `(top at ${(args.bottom + args.height).toFixed(3)}m, wall is ${WALL_HEIGHT}m tall).`,
       );
     }
+
+    // Stacked openings (e.g. window above door at different heights) are
+    // not supported: any horizontal overlap is treated as a conflict.
     for (const existing of edge.openings) {
       const existingHalfW = existing.width / 2;
       const existingMin = existing.position - existingHalfW;
       const existingMax = existing.position + existingHalfW;
       const newMin = position - halfW;
       const newMax = position + halfW;
-      // Two openings overlap horizontally only when both share the
-      // same vertical band; for now we treat any horizontal overlap
-      // as a conflict because doors and windows on the same wall at
-      // different heights are uncommon and the rule is easier to
-      // explain. Revisit if a real layout demands stacked openings.
       const horizOverlap = newMin < existingMax - EPS && existingMin < newMax - EPS;
       if (horizOverlap) {
         throw new InvalidPlacementError(
@@ -540,9 +436,8 @@ export class BuildingGraph {
   }
 
   /**
-   * Choose a single edge from a list of candidates. If there is one,
-   * use it. Otherwise use `flush` to disambiguate: the candidate whose
-   * end matches the requested direction wins.
+   * Pick one edge from the candidates. With multiple candidates, `flush`
+   * disambiguates by selecting the edge whose end matches that direction.
    */
   private pickEdge(args: {
     wall: Wall;
@@ -559,9 +454,7 @@ export class BuildingGraph {
           (w) => w.roomName !== args.wall.room.name || w.side !== args.wall.side,
         );
         const neighbor =
-          others.length === 0
-            ? 'exterior'
-            : others.map(wallKeyToString).join(', ');
+          others.length === 0 ? 'exterior' : others.map(wallKeyToString).join(', ');
         return { length: geom.length, neighbor };
       });
       const lines = descriptions
@@ -576,9 +469,6 @@ export class BuildingGraph {
       );
     }
 
-    // Pick the candidate whose end in the flush direction is the
-    // outermost. For example, with `flush: 'east'` on a north wall,
-    // the candidate with the largest `max` x-coordinate wins.
     let best = args.candidates[0];
     let bestScore = scoreFlush(this.geometryOf(best), args.flush);
     for (let i = 1; i < args.candidates.length; i++) {
@@ -603,16 +493,9 @@ export class BuildingGraph {
     openingWidth: number;
   }): number {
     const geom = this.geometryOf(args.edgeId);
-    // Determine whether `flush` requests the fromCorner end or the
-    // toCorner end, based on the edge's orientation and the corner
-    // positions.
     const fromCorner = this.corners.get(this.edges.get(args.edgeId)!.fromCorner)!;
     const toCorner = this.corners.get(this.edges.get(args.edgeId)!.toCorner)!;
-    const flushAtFromCorner = endOfEdgeMatchesFlush(
-      fromCorner,
-      toCorner,
-      args.flush,
-    );
+    const flushAtFromCorner = endOfEdgeMatchesFlush(fromCorner, toCorner, args.flush);
     const halfW = args.openingWidth / 2;
     return flushAtFromCorner ? halfW : geom.length - halfW;
   }
@@ -622,10 +505,9 @@ export class BuildingGraph {
   // ==========================================================================
 
   /**
-   * Insert a corner at `(x, z)`. If a corner already exists at that
-   * position (within `EPS`), return its existing id; otherwise create
-   * a new one and return its id. This is the deduplicating insert that
-   * eliminates the welding pass.
+   * Insert a corner at `(x, z)`, returning an existing corner's id if one
+   * is already there. This deduplication is what lets adjacent rooms share
+   * corners without a separate welding pass.
    */
   private addCorner(x: number, z: number): number {
     for (const corner of this.corners.values()) {
@@ -638,10 +520,6 @@ export class BuildingGraph {
     return id;
   }
 
-  /**
-   * Create a new edge from corner `fromId` to corner `toId`. The edge
-   * has no openings initially.
-   */
   private addEdge(fromId: number, toId: number): number {
     const id = this.nextEdgeId++;
     this.edges.set(id, { id, fromCorner: fromId, toCorner: toId, openings: [] });
@@ -649,10 +527,6 @@ export class BuildingGraph {
     return id;
   }
 
-  /**
-   * Bind a wall (room+side) to an edge. The wall's edge set gains the
-   * edge id; the edge's wall list gains the wall key.
-   */
   private bindWallToEdge(wallKey: WallKey, edgeId: number): void {
     const key = wallKeyToString(wallKey);
     let set = this.wallToEdges.get(key);
@@ -669,36 +543,28 @@ export class BuildingGraph {
   }
 
   /**
-   * Split edge `id` at every position in `splitAtValues` (in the
-   * varying-axis world coordinates). The original edge id is removed;
-   * the new edges inherit the original's wall associations.
+   * Split `id` at every value in `splitAtValues` (in varying-axis world
+   * coordinates). The original edge is removed; new edges inherit its wall
+   * associations. Only called during step 3, before openings are placed.
    */
   private splitEdge(id: number, splitAtValues: number[]): void {
     const original = this.edges.get(id);
     if (original === undefined) {
-      throw new BuildingError(
-        `Internal error: splitEdge called on unknown edge ${id}.`,
-      );
+      throw new BuildingError(`Internal error: splitEdge called on unknown edge ${id}.`);
     }
     if (original.openings.length > 0) {
-      // Splits only happen during step 3, before openings are placed.
-      // Defensive only.
       throw new BuildingError(
         `Internal error: splitEdge called on edge ${id} which already has openings.`,
       );
     }
     const geom = this.geometryOf(id);
-    // Order the split values along the from->to direction.
     const fromCorner = this.corners.get(original.fromCorner)!;
     const toCorner = this.corners.get(original.toCorner)!;
     const ascending = sortAlongFromTo(splitAtValues, fromCorner, toCorner, geom.axis);
 
-    // Walk fromCorner -> splits -> toCorner, creating one edge per gap.
     const wallKeys = this.edgeToWalls.get(id) ?? [];
     const wallKeyStrings = wallKeys.map(wallKeyToString);
 
-    // Remove the original from all bookkeeping before creating the
-    // replacements.
     this.edges.delete(id);
     this.edgeToWalls.delete(id);
     for (const wks of wallKeyStrings) {
@@ -718,9 +584,8 @@ export class BuildingGraph {
   }
 
   /**
-   * Merge edge `sourceId` into edge `targetId`. The source's wall
-   * associations move onto the target. Both must have identical
-   * geometry.
+   * Merge `sourceId` into `targetId`. Both must have identical geometry
+   * and no openings yet.
    */
   private mergeEdgeInto(sourceId: number, targetId: number): void {
     const source = this.edges.get(sourceId);
@@ -732,7 +597,6 @@ export class BuildingGraph {
       );
     }
     if (source.openings.length > 0 || target.openings.length > 0) {
-      // Merges only happen during step 3, before openings are placed.
       throw new BuildingError(
         `Internal error: mergeEdgeInto on an edge with openings already placed.`,
       );
@@ -758,12 +622,10 @@ export class BuildingGraph {
   // Read-only accessors
   // ==========================================================================
 
-  /** Read-only view of every edge in the graph. */
   getEdges(): readonly Edge[] {
     return Array.from(this.edges.values());
   }
 
-  /** Look up a corner by id. */
   getCorner(id: number): Corner {
     const c = this.corners.get(id);
     if (c === undefined) {
@@ -772,7 +634,6 @@ export class BuildingGraph {
     return c;
   }
 
-  /** Compute the geometry (axis, position, length) of an edge on demand. */
   geometryOf(edgeId: number): EdgeGeometry {
     const edge = this.edges.get(edgeId);
     if (edge === undefined) {
@@ -795,7 +656,6 @@ export class BuildingGraph {
     );
   }
 
-  /** Resolve a wall reference to its current edge ids. */
   edgesForWall(wall: Wall): number[] {
     const set = this.wallToEdges.get(wallKeyToString(wallKeyOf(wall)));
     if (set === undefined || set.size === 0) return [];
@@ -803,12 +663,9 @@ export class BuildingGraph {
   }
 
   /**
-   * Names of the rooms whose walls map to this edge. After edge
-   * merging a single edge can correspond to walls from one or two
-   * rooms. Order is the order in which the walls were registered
-   * (declaration order). Duplicates (same room appearing twice via
-   * different sides on the same edge, which should never happen in
-   * practice) are removed.
+   * Names of the rooms whose walls map to this edge. After merging, a
+   * single edge can correspond to walls from one or two rooms. Returned in
+   * declaration order, deduplicated.
    */
   roomsOfEdge(edgeId: number): readonly string[] {
     const walls = this.edgeToWalls.get(edgeId);
@@ -826,7 +683,6 @@ export class BuildingGraph {
     return result;
   }
 
-  /** Resolved center for a room (only valid after `populate`). */
   centerOf(roomName: string): RoomCenter {
     const c = this.roomCenters.get(roomName);
     if (c === undefined) {
@@ -835,15 +691,13 @@ export class BuildingGraph {
     return c;
   }
 
-  /** Spawn offset in the spawn room's local frame. */
   getSpawnOffset(): { x: number; z: number } {
     return { ...this.spawnOffset };
   }
 }
 
 // ============================================================================
-// Helpers (kept outside the class to keep the class methods focused on
-// the high-level steps)
+// Helpers
 // ============================================================================
 
 function computeAttachedCenter(args: {
@@ -865,8 +719,6 @@ function computeAttachedCenter(args: {
     flushWithParent,
   } = args;
 
-  // Coordinate convention: north is -Z, south is +Z, east is +X, west is -X.
-  // (Matches the existing project conventions.)
   const parentHalfW = parentRoom.width / 2;
   const parentHalfD = parentRoom.depth / 2;
   const halfW = room.width / 2;
@@ -877,42 +729,31 @@ function computeAttachedCenter(args: {
   let z: number;
 
   if (parentSide === 'north' || parentSide === 'south') {
-    // Horizontal parent wall. The new room sits north of (above) or
-    // south of (below) the parent. `align` is east/west and snaps the
-    // matching ends along the X axis; `offset` shifts along X.
     const parentZ =
       parentSide === 'north'
         ? parentCenter.z - parentHalfD
         : parentCenter.z + parentHalfD;
 
     if (flushWithParent) {
-      // Inside-rooms (relative to the attach-parent) share the parent
-      // wall's z-line.
+      // Inside-room: share the parent wall's z-line.
       z = parentSide === 'north' ? parentZ + halfD : parentZ - halfD;
     } else {
-      // Adjacent rooms sit on the opposite side of the parent wall,
-      // with one wall thickness of separation between the two
-      // rooms' interiors.
+      // Adjacent room: one wall thickness of separation between interiors.
       z = parentSide === 'north' ? parentZ - halfD - t : parentZ + halfD + t;
     }
 
-    // Align the new room's named end with the parent wall's named end.
     if (align === 'east') {
-      const parentEastX = parentCenter.x + parentHalfW;
-      x = parentEastX - halfW;
+      x = parentCenter.x + parentHalfW - halfW;
     } else if (align === 'west') {
-      const parentWestX = parentCenter.x - parentHalfW;
-      x = parentWestX + halfW;
+      x = parentCenter.x - parentHalfW + halfW;
     } else {
       throw new BuildingError(
         `Internal error: align '${align}' on parent side '${parentSide}'.`,
       );
     }
-    // Offset shifts along X. Positive offset moves opposite to the
-    // align direction.
+    // Positive offset moves opposite to the align direction.
     x += align === 'east' ? -offset : offset;
   } else {
-    // Vertical parent wall. Mirror image of the horizontal case.
     const parentX =
       parentSide === 'east'
         ? parentCenter.x + parentHalfW
@@ -925,11 +766,9 @@ function computeAttachedCenter(args: {
     }
 
     if (align === 'north') {
-      const parentNorthZ = parentCenter.z - parentHalfD;
-      z = parentNorthZ + halfD;
+      z = parentCenter.z - parentHalfD + halfD;
     } else if (align === 'south') {
-      const parentSouthZ = parentCenter.z + parentHalfD;
-      z = parentSouthZ - halfD;
+      z = parentCenter.z + parentHalfD - halfD;
     } else {
       throw new BuildingError(
         `Internal error: align '${align}' on parent side '${parentSide}'.`,
@@ -941,11 +780,7 @@ function computeAttachedCenter(args: {
   return { x, z };
 }
 
-/**
- * Return true if the `flush` direction lines up with the edge's
- * `fromCorner`. North/south are along Z (smaller z = north); east/west
- * are along X (smaller x = west).
- */
+/** True if the `flush` direction lines up with the edge's `fromCorner`. */
 function endOfEdgeMatchesFlush(
   fromCorner: Corner,
   toCorner: Corner,
@@ -963,13 +798,7 @@ function endOfEdgeMatchesFlush(
   }
 }
 
-/**
- * Score an edge for flush selection: higher score = better match for
- * the requested direction. The flush direction implies a coordinate
- * axis (east/west use x, north/south use z), so the wall's axis is
- * not needed: the edge's varying-axis range is already in the right
- * frame.
- */
+/** Score an edge for flush selection; higher score wins. */
 function scoreFlush(geom: EdgeGeometry, flush: AlignDirection): number {
   switch (flush) {
     case 'east':
@@ -983,10 +812,7 @@ function scoreFlush(geom: EdgeGeometry, flush: AlignDirection): number {
   }
 }
 
-/**
- * Sort split values so they fall in the order one would walk from the
- * edge's `from` corner to its `to` corner.
- */
+/** Sort split values along the walk from `from` to `to`. */
 function sortAlongFromTo(
   values: number[],
   from: Corner,
@@ -1000,17 +826,12 @@ function sortAlongFromTo(
   return from.z <= to.z ? sorted : sorted.reverse();
 }
 
-/**
- * Insert a corner on the line of an existing edge at the given
- * varying-axis value.
- */
+/** Insert a corner on `geom`'s line at the given varying-axis value. */
 function makeCornerOnAxis(
   graph: BuildingGraph,
   geom: EdgeGeometry,
   value: number,
 ): number {
-  // We use the public `addCorner` via a friendlier private accessor.
-  // Since it lives in the same module we punch through the type.
   const x = geom.axis === 'horizontal' ? value : geom.constant;
   const z = geom.axis === 'horizontal' ? geom.constant : value;
   return (graph as unknown as { addCorner(x: number, z: number): number }).addCorner(x, z);
