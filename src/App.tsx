@@ -2,7 +2,8 @@
  * The render loop starts via requestAnimationFrame:
  *    - delta is calculated from the time between frames
  *    - applyMovement updates the camera rotation (mouse look) and position (WASD)
- *    - the distance from the camera to the marker is checked to toggle nearMarker
+ *    - a raycast from the camera checks which interactable the player is
+ *      looking at (within range) to toggle canInteract
  *    - renderer draws the current frame
  *    - loop schedules itself again for the next frame
  */
@@ -15,7 +16,7 @@ import * as Components from './components';
 import * as Input from './input';
 import * as Player from './player';
 import * as Scenes from './scenes';
-import type { IMouseState } from './types';
+import type { IExhibitInfo, IMouseState } from './types';
 import { CAMERA_HEIGHT } from './constants';
 
 type ScreenState = 'title' | 'paused' | 'playing' | 'interacting';
@@ -48,14 +49,15 @@ const App = () => {
   const [pressedKeys, setPressedKeys] = useState<Set<WASDKey>>(new Set());
   const [screenState, setScreenState] = useState<ScreenState>('title');
   const [showWASD, setShowWASD] = useState(false);
-  const [nearMarker, setNearMarker] = useState(false);
-  const [nearPaint, setNearPaint] = useState(false);
+  const [canInteract, setCanInteract] = useState(false);
+  const [activeExhibitInfo, setActiveExhibitInfo] = useState<IExhibitInfo | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
 
   const gameStartedRef = useRef(false);
   const mountRef = useRef<HTMLDivElement>(null);
   const pressedKeysRef = useRef<Set<WASDKey>>(new Set());
-  const nearMarkerRef = useRef(false);
-  const nearPaintRef = useRef(false);
+  const canInteractRef = useRef(false);
+  const activeExhibitInfoRef = useRef<IExhibitInfo | null>(null);
 
   const handleClick = () => {
     const mount = mountRef.current;
@@ -100,10 +102,13 @@ const App = () => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.code !== 'KeyE') return;
 
-      if (screenState === 'playing' && (nearMarkerRef.current || nearPaintRef.current)) {
+      if (screenState === 'playing' && canInteractRef.current) {
+        setActiveExhibitInfo(activeExhibitInfoRef.current);
+        setMenuOpen(true);
         document.exitPointerLock();
         setScreenState('interacting');
       } else if (screenState === 'interacting') {
+        setMenuOpen(false);
         setScreenState('playing');
         mountRef.current?.requestPointerLock();
       }
@@ -155,25 +160,16 @@ const App = () => {
 
     const { scene, renderer, camera } = createRenderer(mount);
     
-    const playerMarker = new Scenes.PlayerMarker();
-    const paint = new Scenes.Paint();
+    const { buddha } = Scenes.createInteractables();
+    const interactables = [buddha];
+    const { group, obstacles: wallObstacles, spawnPoint } = Scenes.createBuildings();
+    
+    const obstacles = [...wallObstacles, ...interactables.map(i => i.getAABB())];
 
-    const room = new Scenes.Room({
-      centerX: 0,
-      centerZ: 0,
-      width: 20,
-      depth: 25,
-      openings: [
-        { wall: 'back', position: 0, width: 2, height: 2.2, bottom: 0 },
-      ],
-    });
-    room.addDecoration(playerMarker);
-    room.addDecoration(paint);
+    scene.add(group);
+    for (const item of interactables) scene.add(item);
 
-    scene.add(new Scenes.Floor());
-    scene.add(room);
-
-    const obstacles = room.getObstacles();
+    camera.position.copy(spawnPoint);
     
     const onResize = () => {
       camera.aspect = window.innerWidth / window.innerHeight;
@@ -189,6 +185,9 @@ const App = () => {
     const cleanupMouse = Input.createMouseControl(mount, mouseState);
     const cleanupKeyboard = Input.createKeyboardControl(keys);
     
+    const raycaster = new THREE.Raycaster();
+    const forward = new THREE.Vector3();
+
     let animId: number;
     let prevTime = performance.now();
 
@@ -202,18 +201,29 @@ const App = () => {
 
       if (gameStartedRef.current) {
         Player.applyMovement(camera, delta, keys, mouseState, speed, obstacles);
+
+        camera.getWorldDirection(forward);
+        raycaster.set(camera.position, forward);
         
-        const isNearMarker = playerMarker.isPlayerNear(camera.position);
-        if (isNearMarker !== nearMarkerRef.current) {
-          nearMarkerRef.current = isNearMarker;
-          setNearMarker(isNearMarker);
+        // find the closest interactable
+        let active: Scenes.Interactable | null = null;
+        let closest = Infinity;
+        for (const item of interactables) {
+          if (!raycaster.ray.intersectsBox(item.getBox())) continue;
+          const dist = camera.position.distanceTo(item.getCenter());
+          if (dist > item.interactionRange) continue;
+          if (dist < closest) {
+            closest = dist;
+            active = item;
+          }
         }
-        
-        const isNearPaint = paint.isPlayerNear(camera.position);
-        if (isNearPaint !== nearPaintRef.current) {
-          nearPaintRef.current = isNearPaint;
-          setNearPaint(isNearPaint);
+
+        const isLookingAt = active !== null;
+        if (isLookingAt !== canInteractRef.current) {
+          canInteractRef.current = isLookingAt;
+          setCanInteract(isLookingAt);
         }
+        activeExhibitInfoRef.current = active?.exhibitInfo ?? null;
       }
 
       renderer.render(scene, camera);
@@ -268,17 +278,20 @@ const App = () => {
       )}
 
       {screenState === 'playing' && (
-        <div id="interaction-hint" className={(nearMarker || nearPaint) ? 'visible' : ''}>
+        <div id="interaction-hint" className={canInteract ? 'visible' : ''}>
           Press E to interact with object
         </div>
       )}
 
-      {screenState === 'interacting' && (
-        <Components.InteractionMenu onClose={() => {
+      <Components.InteractionMenu
+        exhibitInfo={activeExhibitInfo}
+        open={menuOpen}
+        onClose={() => {
+          setMenuOpen(false);
           setScreenState('playing');
           mountRef.current?.requestPointerLock();
-        }} />
-      )}
+        }}
+      />
     </>
   );
 }
