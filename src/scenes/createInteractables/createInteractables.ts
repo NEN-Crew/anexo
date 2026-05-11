@@ -7,8 +7,8 @@ export const createInteractables = () => ({
     model: Model.Buddha,
     position: { x: 1, z: -3.5 },
     targetHeight: 1.5,
-    interactionRange: 1.5,
-    collisionSize: { width: 1, depth: 1 },
+    interactionRange: 2,
+    collisionSize: { width: 1.5, depth: 1 },
     rotation: new THREE.Matrix4().makeBasis(
       new THREE.Vector3(1, 0, 0),
       new THREE.Vector3(0, 0, -1),

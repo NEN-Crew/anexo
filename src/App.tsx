@@ -2,7 +2,8 @@
  * The render loop starts via requestAnimationFrame:
  *    - delta is calculated from the time between frames
  *    - applyMovement updates the camera rotation (mouse look) and position (WASD)
- *    - the distance from the camera to the marker is checked to toggle nearMarker
+ *    - a raycast from the camera checks which interactable the player is
+ *      looking at (within range) to toggle canInteract
  *    - renderer draws the current frame
  *    - loop schedules itself again for the next frame
  */
@@ -48,14 +49,14 @@ const App = () => {
   const [pressedKeys, setPressedKeys] = useState<Set<WASDKey>>(new Set());
   const [screenState, setScreenState] = useState<ScreenState>('title');
   const [showWASD, setShowWASD] = useState(false);
-  const [nearMarker, setNearMarker] = useState(false);
+  const [canInteract, setCanInteract] = useState(false);
   const [activeExhibitInfo, setActiveExhibitInfo] = useState<IExhibitInfo | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
 
   const gameStartedRef = useRef(false);
   const mountRef = useRef<HTMLDivElement>(null);
   const pressedKeysRef = useRef<Set<WASDKey>>(new Set());
-  const nearMarkerRef = useRef(false);
+  const canInteractRef = useRef(false);
   const activeExhibitInfoRef = useRef<IExhibitInfo | null>(null);
 
   const handleClick = () => {
@@ -101,7 +102,7 @@ const App = () => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.code !== 'KeyE') return;
 
-      if (screenState === 'playing' && nearMarkerRef.current) {
+      if (screenState === 'playing' && canInteractRef.current) {
         setActiveExhibitInfo(activeExhibitInfoRef.current);
         setMenuOpen(true);
         document.exitPointerLock();
@@ -160,12 +161,13 @@ const App = () => {
     const { scene, renderer, camera } = createRenderer(mount);
     
     const { buddha } = Scenes.createInteractables();
+    const interactables = [buddha];
     const { group, obstacles: wallObstacles, spawnPoint } = Scenes.createBuildings();
     
-    const obstacles = [...wallObstacles, buddha.getAABB()];
+    const obstacles = [...wallObstacles, ...interactables.map(i => i.getAABB())];
 
     scene.add(group);
-    scene.add(buddha);
+    for (const item of interactables) scene.add(item);
 
     camera.position.copy(spawnPoint);
     
@@ -183,6 +185,9 @@ const App = () => {
     const cleanupMouse = Input.createMouseControl(mount, mouseState);
     const cleanupKeyboard = Input.createKeyboardControl(keys);
     
+    const raycaster = new THREE.Raycaster();
+    const forward = new THREE.Vector3();
+
     let animId: number;
     let prevTime = performance.now();
 
@@ -196,13 +201,29 @@ const App = () => {
 
       if (gameStartedRef.current) {
         Player.applyMovement(camera, delta, keys, mouseState, speed, obstacles);
+
+        camera.getWorldDirection(forward);
+        raycaster.set(camera.position, forward);
         
-        const isNearMarker = buddha.isPlayerNear(camera.position);
-        if (isNearMarker !== nearMarkerRef.current) {
-          nearMarkerRef.current = isNearMarker;
-          setNearMarker(isNearMarker);
+        // find the closest interactable
+        let active: Scenes.Interactable | null = null;
+        let closest = Infinity;
+        for (const item of interactables) {
+          if (!raycaster.ray.intersectsBox(item.getBox())) continue;
+          const dist = camera.position.distanceTo(item.getCenter());
+          if (dist > item.interactionRange) continue;
+          if (dist < closest) {
+            closest = dist;
+            active = item;
+          }
         }
-        activeExhibitInfoRef.current = isNearMarker ? buddha.exhibitInfo : null;
+
+        const isLookingAt = active !== null;
+        if (isLookingAt !== canInteractRef.current) {
+          canInteractRef.current = isLookingAt;
+          setCanInteract(isLookingAt);
+        }
+        activeExhibitInfoRef.current = active?.exhibitInfo ?? null;
       }
 
       renderer.render(scene, camera);
@@ -257,7 +278,7 @@ const App = () => {
       )}
 
       {screenState === 'playing' && (
-        <div id="interaction-hint" className={nearMarker ? 'visible' : ''}>
+        <div id="interaction-hint" className={canInteract ? 'visible' : ''}>
           Press E to interact with object
         </div>
       )}

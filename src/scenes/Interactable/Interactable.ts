@@ -33,12 +33,14 @@ export interface IInteractableConfig {
  */
 export class Interactable extends THREE.Group implements IInteractable {
   exhibitInfo: IExhibitInfo;
+  readonly interactionRange: number;
 
-  private interactionRange: number;
   private collisionWidth: number;
   private collisionDepth: number;
   private targetHeight: number;
   private loaded = false;
+  private box: THREE.Box3;
+  private center: THREE.Vector3;
 
   constructor(config: IInteractableConfig) {
     super();
@@ -50,6 +52,15 @@ export class Interactable extends THREE.Group implements IInteractable {
     this.collisionDepth = config.collisionSize?.depth ?? DEFAULT_COLLISION_DEPTH;
 
     this.position.set(config.position.x, 0, config.position.z);
+
+    const aabb = this.getAABB();
+    this.box = new THREE.Box3(
+      new THREE.Vector3(aabb.minX, aabb.minY, aabb.minZ),
+      new THREE.Vector3(aabb.maxX, aabb.maxY, aabb.maxZ),
+    );
+    this.center = new THREE.Vector3();
+    this.box.getCenter(this.center);
+
     this.load(config.model, config.rotation);
   }
 
@@ -109,6 +120,14 @@ export class Interactable extends THREE.Group implements IInteractable {
       minY: 0,
       maxY: this.targetHeight,
     };
+  }
+
+  getBox(): THREE.Box3 {
+    return this.box;
+  }
+
+  getCenter(): THREE.Vector3 {
+    return this.center;
   }
 
   isPlayerNear(playerPosition: { x: number; z: number }): boolean {
