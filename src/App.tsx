@@ -15,7 +15,7 @@ import * as Components from './components';
 import * as Input from './input';
 import * as Player from './player';
 import * as Scenes from './scenes';
-import type { IMouseState } from './types';
+import type { IExhibitInfo, IMouseState } from './types';
 import { CAMERA_HEIGHT } from './constants';
 
 type ScreenState = 'title' | 'paused' | 'playing' | 'interacting';
@@ -49,13 +49,14 @@ const App = () => {
   const [screenState, setScreenState] = useState<ScreenState>('title');
   const [showWASD, setShowWASD] = useState(false);
   const [nearMarker, setNearMarker] = useState(false);
-  const [nearPaint, setNearPaint] = useState(false);
+  const [activeExhibitInfo, setActiveExhibitInfo] = useState<IExhibitInfo | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
 
   const gameStartedRef = useRef(false);
   const mountRef = useRef<HTMLDivElement>(null);
   const pressedKeysRef = useRef<Set<WASDKey>>(new Set());
   const nearMarkerRef = useRef(false);
-  const nearPaintRef = useRef(false);
+  const activeExhibitInfoRef = useRef<IExhibitInfo | null>(null);
 
   const handleClick = () => {
     const mount = mountRef.current;
@@ -100,10 +101,13 @@ const App = () => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.code !== 'KeyE') return;
 
-      if (screenState === 'playing' && (nearMarkerRef.current || nearPaintRef.current)) {
+      if (screenState === 'playing' && nearMarkerRef.current) {
+        setActiveExhibitInfo(activeExhibitInfoRef.current);
+        setMenuOpen(true);
         document.exitPointerLock();
         setScreenState('interacting');
       } else if (screenState === 'interacting') {
+        setMenuOpen(false);
         setScreenState('playing');
         mountRef.current?.requestPointerLock();
       }
@@ -198,12 +202,7 @@ const App = () => {
           nearMarkerRef.current = isNearMarker;
           setNearMarker(isNearMarker);
         }
-        
-        // const isNearPaint = paint.isPlayerNear(camera.position);
-        // if (isNearPaint !== nearPaintRef.current) {
-        //   nearPaintRef.current = isNearPaint;
-        //   setNearPaint(isNearPaint);
-        // }
+        activeExhibitInfoRef.current = isNearMarker ? buddha.exhibitInfo : null;
       }
 
       renderer.render(scene, camera);
@@ -258,17 +257,20 @@ const App = () => {
       )}
 
       {screenState === 'playing' && (
-        <div id="interaction-hint" className={(nearMarker || nearPaint) ? 'visible' : ''}>
+        <div id="interaction-hint" className={nearMarker ? 'visible' : ''}>
           Press E to interact with object
         </div>
       )}
 
-      {screenState === 'interacting' && (
-        <Components.InteractionMenu onClose={() => {
+      <Components.InteractionMenu
+        exhibitInfo={activeExhibitInfo}
+        open={menuOpen}
+        onClose={() => {
+          setMenuOpen(false);
           setScreenState('playing');
           mountRef.current?.requestPointerLock();
-        }} />
-      )}
+        }}
+      />
     </>
   );
 }
