@@ -1,3 +1,6 @@
+import * as THREE from 'three';
+import type { Model } from '@/models';
+
 export interface IMouseState {
   yaw: number;
   pitch: number;
@@ -20,7 +23,8 @@ export interface IExhibitInfo {
   medium?: string;
   dimensions?: string;
   description: string;
-  imageUrl?: string;
+  model: Model;
+  rotation?: THREE.Matrix4;
 }
 
 export interface IInteractable {

@@ -9,12 +9,13 @@ export const createInteractables = () => ({
     targetHeight: 1.5,
     interactionRange: 2,
     collisionSize: { width: 1.5, depth: 1 },
-    rotation: new THREE.Matrix4().makeBasis(
-      new THREE.Vector3(1, 0, 0),
-      new THREE.Vector3(0, 0, -1),
-      new THREE.Vector3(0, 1, 0),
-    ),
     exhibitInfo: {
+      model: Model.Buddha,
+      rotation: new THREE.Matrix4().makeBasis(
+        new THREE.Vector3(1, 0, 0),
+        new THREE.Vector3(0, 0, -1),
+        new THREE.Vector3(0, 1, 0),
+      ),
       title: 'Seated Buddha in Bhumisparsha Mudra',
       artist: 'Unknown artisan, Sukhothai workshop',
       year: 'c. 15th century',

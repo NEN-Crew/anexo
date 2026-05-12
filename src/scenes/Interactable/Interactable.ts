@@ -1,10 +1,7 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import type { IAABB, IExhibitInfo, IInteractable } from '@/types';
 import type { Model } from '@/models';
-
-const DRACO_DECODER_PATH = 'https://www.gstatic.com/draco/versioned/decoders/1.5.7/';
+import { loadModel } from '../modelCache';
 
 const DEFAULT_INTERACTION_RANGE = 2.5;
 const DEFAULT_COLLISION_WIDTH = 1;
@@ -17,19 +14,21 @@ export interface IInteractableConfig {
   exhibitInfo: IExhibitInfo;
   interactionRange?: number;
   collisionSize?: { width: number; depth: number };
-  rotation?: THREE.Matrix4;
 }
 
 /**
  * Generic interactable 3D exhibit.
  *
  * Loads a GLB model (Draco-compressed or not) at runtime, normalizes it to
- * `targetHeight`, places it at `position`, applies an optional `rotation`
- * basis, and exposes interaction (range check) and collision (AABB) for the
- * rest of the scene to consume.
+ * `targetHeight`, places it at `position`, applies the optional rotation
+ * from `exhibitInfo.rotation`, and exposes interaction (range check) and
+ * collision (AABB) for the rest of the scene to consume.
  *
  * Adds itself to the scene immediately so the scene graph is stable; the
  * mesh pops in once the GLB resolves.
+ *
+ * Model loading is routed through `modelCache` so the same GLB can be
+ * reused by the menu preview without a second download.
  */
 export class Interactable extends THREE.Group implements IInteractable {
   exhibitInfo: IExhibitInfo;
@@ -61,50 +60,41 @@ export class Interactable extends THREE.Group implements IInteractable {
     this.center = new THREE.Vector3();
     this.box.getCenter(this.center);
 
-    this.load(config.model, config.rotation);
+    this.load(config.model);
   }
 
-  private load(modelUrl: string, rotation?: THREE.Matrix4) {
-    const dracoLoader = new DRACOLoader();
-    dracoLoader.setDecoderPath(DRACO_DECODER_PATH);
+  private async load(modelUrl: string) {
+    try {
+      const gltf = await loadModel(modelUrl);
 
-    const loader = new GLTFLoader();
-    loader.setDRACOLoader(dracoLoader);
+      // Clone so this Interactable owns its own scene graph copy.
+      // Geometry/materials/textures stay shared with the cache and any
+      // other consumer (e.g. the menu preview).
+      const model = gltf.scene.clone(true);
 
-    loader.load(
-      modelUrl,
-      (gltf) => {
-        const model = gltf.scene;
+      if (this.exhibitInfo.rotation) {
+        model.setRotationFromMatrix(this.exhibitInfo.rotation);
+      }
+      model.updateMatrixWorld(true);
 
-        if (rotation) {
-          model.setRotationFromMatrix(rotation);
-        }
-        model.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(model);
+      const size = new THREE.Vector3();
+      box.getSize(size);
+      const center = new THREE.Vector3();
+      box.getCenter(center);
 
-        const box = new THREE.Box3().setFromObject(model);
-        const size = new THREE.Vector3();
-        box.getSize(size);
-        const center = new THREE.Vector3();
-        box.getCenter(center);
+      const scale = this.targetHeight / size.y;
+      model.scale.setScalar(scale);
 
-        const scale = this.targetHeight / size.y;
-        model.scale.setScalar(scale);
+      model.position.x = -center.x * scale;
+      model.position.z = -center.z * scale;
+      model.position.y = -box.min.y * scale;
 
-        model.position.x = -center.x * scale;
-        model.position.z = -center.z * scale;
-        model.position.y = -box.min.y * scale;
-
-        this.add(model);
-        this.loaded = true;
-
-        dracoLoader.dispose();
-      },
-      undefined,
-      (err) => {
-        console.error(`Failed to load model "${modelUrl}":`, err);
-        dracoLoader.dispose();
-      },
-    );
+      this.add(model);
+      this.loaded = true;
+    } catch (err) {
+      console.error(`Failed to load model "${modelUrl}":`, err);
+    }
   }
 
   isLoaded(): boolean {
