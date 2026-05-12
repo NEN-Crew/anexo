@@ -1,2 +1,3 @@
-export * as PlayerMarker from './PlayerMarker';
-export * as Grid from './Grid';
+export { createBuildings } from "./createBuildings";
+export { createInteractables } from "./createInteractables";
+export { Interactable } from "./Interactable";

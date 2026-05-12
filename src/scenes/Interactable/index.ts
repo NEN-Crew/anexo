@@ -1,0 +1,1 @@
+export { Interactable } from "./Interactable";
