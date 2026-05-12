@@ -4,7 +4,9 @@
  *    - applyMovement updates the camera rotation (mouse look) and position (WASD)
  *    - a raycast from the camera checks which interactable the player is
  *      looking at (within range) to toggle canInteract
- *    - renderer draws the current frame
+ *    - renderer draws the current frame, unless the menu is open (the menu
+ *      runs its own render loop for the model preview, and the main scene
+ *      is paused so we're not double-rendering)
  *    - loop schedules itself again for the next frame
  */
 
@@ -58,6 +60,11 @@ const App = () => {
   const pressedKeysRef = useRef<Set<WASDKey>>(new Set());
   const canInteractRef = useRef(false);
   const activeExhibitInfoRef = useRef<IExhibitInfo | null>(null);
+  const menuOpenRef = useRef(false);
+
+  useEffect(() => {
+    menuOpenRef.current = menuOpen;
+  }, [menuOpen]);
 
   const handleClick = () => {
     const mount = mountRef.current;
@@ -198,6 +205,12 @@ const App = () => {
       const now = performance.now();
       const delta = (now - prevTime) / 1000;
       prevTime = now;
+
+      // Skip the entire frame while the menu is open: the player can't
+      // move (pointer lock is released), nothing in the scene animates,
+      // and the menu's own model preview has its own render loop. No
+      // sense rendering twice.
+      if (menuOpenRef.current) return;
 
       if (gameStartedRef.current) {
         Player.applyMovement(camera, delta, keys, mouseState, speed, obstacles);
