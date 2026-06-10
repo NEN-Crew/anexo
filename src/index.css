@@ -1,4 +1,21 @@
 /* index.css */
 
 * { margin: 0; padding: 0; box-sizing: border-box; }
-body { overflow: hidden; }
+
+html, body {
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+}
+
+/**
+ * Applied to <body> when the device is a mobile (isMobile === true) AND the
+ * viewport is currently in portrait orientation. Rotates the entire page so
+ * the user, holding their phone vertically, sees the page sideways. 
+ */
+body.force-landscape {
+  width: 100vh;
+  height: 100vw;
+  transform: translateY(100vh) rotate(-90deg);
+  transform-origin: top left;
+}
