@@ -1,5 +1,6 @@
 import type { IExhibitInfo } from '@/types';
 import { ModelPreview } from './ModelPreview';
+import "./styles.css";
 
 interface Props {
   exhibitInfo: IExhibitInfo | null;
