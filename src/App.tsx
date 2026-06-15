@@ -20,6 +20,8 @@ import * as Player from './player';
 import * as Scenes from './scenes';
 import type { IExhibitInfo, IMouseState } from './types';
 import { CAMERA_HEIGHT } from './constants';
+import { useIsMobile } from './hooks/useIsMobile';
+import { useIsPortrait } from './hooks/useIsPortrait';
 
 type ScreenState = 'title' | 'paused' | 'playing' | 'interacting';
 
@@ -33,21 +35,28 @@ const KEY_LABELS: Record<WASDKey, string> = {
   KeyD: 'D',
 };
 
-const createRenderer = (mount: HTMLDivElement) => {
+const createRenderer = (mount: HTMLDivElement, forceLandscape: boolean) => {
+  const w = forceLandscape ? window.innerHeight : window.innerWidth;
+  const h = forceLandscape ? window.innerWidth : window.innerHeight;
+
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0xffffff);
 
-  const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 100);
+  const camera = new THREE.PerspectiveCamera(75, w / h, 0.1, 100);
   camera.position.set(0, CAMERA_HEIGHT, 0);
 
   const renderer = new THREE.WebGLRenderer();
-  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setSize(w, h);
   mount.appendChild(renderer.domElement);
 
   return { scene, camera, renderer };
 };
 
 const App = () => {
+  const isMobile = useIsMobile();
+  const isPortrait = useIsPortrait();
+  const forceLandscape = isMobile && isPortrait;
+
   const [pressedKeys, setPressedKeys] = useState<Set<WASDKey>>(new Set());
   const [screenState, setScreenState] = useState<ScreenState>('title');
   const [showWASD, setShowWASD] = useState(false);
@@ -61,10 +70,21 @@ const App = () => {
   const canInteractRef = useRef(false);
   const activeExhibitInfoRef = useRef<IExhibitInfo | null>(null);
   const menuOpenRef = useRef(false);
+  const keysRef = useRef<Record<string, boolean>>({});
+  const mouseStateRef = useRef<IMouseState>({ yaw: 0, pitch: 0 });
+  const forceLandscapeRef = useRef(forceLandscape);
 
   useEffect(() => {
     menuOpenRef.current = menuOpen;
   }, [menuOpen]);
+
+  // Toggle the body class that triggers the CSS rotation, and dispatch a
+  // resize so the Three.js renderer picks up the new dimensions.
+  useEffect(() => {
+    forceLandscapeRef.current = forceLandscape;
+    document.body.classList.toggle('force-landscape', forceLandscape);
+    window.dispatchEvent(new Event('resize'));
+  }, [forceLandscape]);
 
   const handleClick = () => {
     const mount = mountRef.current;
@@ -77,10 +97,20 @@ const App = () => {
       titleScreen.classList.add('fade-out');
 
       titleScreen.addEventListener('transitionend', () => {
-        mount.requestPointerLock();
-        setShowWASD(true);
+        if (isMobile) {
+          // No pointer lock and no WASD HUD on mobile. Enter the game directly.
+          gameStartedRef.current = true;
+          setScreenState('playing');
+        } else {
+          mount.requestPointerLock();
+          setShowWASD(true);
+        }
       }, { once: true });
     } else if (screenState === 'paused') {
+      if (isMobile) {
+        setScreenState('playing');
+        return;
+      }
       mount.requestPointerLock();
     }
   };
@@ -112,18 +142,18 @@ const App = () => {
       if (screenState === 'playing' && canInteractRef.current) {
         setActiveExhibitInfo(activeExhibitInfoRef.current);
         setMenuOpen(true);
-        document.exitPointerLock();
+        if (!isMobile) document.exitPointerLock();
         setScreenState('interacting');
       } else if (screenState === 'interacting') {
         setMenuOpen(false);
         setScreenState('playing');
-        mountRef.current?.requestPointerLock();
+        if (!isMobile) mountRef.current?.requestPointerLock();
       }
     };
 
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-  }, [screenState]);
+  }, [screenState, isMobile]);
 
   useEffect(() => {
     if (!showWASD) return;
@@ -165,7 +195,7 @@ const App = () => {
     const mount = mountRef.current;
     if (!mount) return;
 
-    const { scene, renderer, camera } = createRenderer(mount);
+    const { scene, renderer, camera } = createRenderer(mount, forceLandscapeRef.current);
     
     const { buddha } = Scenes.createInteractables();
     const interactables = [buddha];
@@ -179,18 +209,20 @@ const App = () => {
     camera.position.copy(spawnPoint);
     
     const onResize = () => {
-      camera.aspect = window.innerWidth / window.innerHeight;
+      const fl = forceLandscapeRef.current;
+      const w = fl ? window.innerHeight : window.innerWidth;
+      const h = fl ? window.innerWidth : window.innerHeight;
+      camera.aspect = w / h;
       camera.updateProjectionMatrix();
-      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.setSize(w, h);
     };
     window.addEventListener('resize', onResize);
     
-    const mouseState: IMouseState = { yaw: 0, pitch: 0 };
-    const keys: Record<string, boolean> = {};
+    const mouseState = mouseStateRef.current;
     const speed = 7;
     
     const cleanupMouse = Input.createMouseControl(mount, mouseState);
-    const cleanupKeyboard = Input.createKeyboardControl(keys);
+    const cleanupKeyboard = Input.createKeyboardControl(keysRef.current);
     
     const raycaster = new THREE.Raycaster();
     const forward = new THREE.Vector3();
@@ -206,14 +238,10 @@ const App = () => {
       const delta = (now - prevTime) / 1000;
       prevTime = now;
 
-      // Skip the entire frame while the menu is open: the player can't
-      // move (pointer lock is released), nothing in the scene animates,
-      // and the menu's own model preview has its own render loop. No
-      // sense rendering twice.
       if (menuOpenRef.current) return;
 
       if (gameStartedRef.current) {
-        Player.applyMovement(camera, delta, keys, mouseState, speed, obstacles);
+        Player.applyMovement(camera, delta, keysRef.current, mouseState, speed, obstacles);
 
         camera.getWorldDirection(forward);
         raycaster.set(camera.position, forward);
@@ -260,7 +288,7 @@ const App = () => {
 
   return (
     <>
-      <div ref={mountRef} style={{ width: '100vw', height: '100vh', overflow: 'hidden' }} />
+      <div ref={mountRef} style={{ width: '100%', height: '100%', overflow: 'hidden' }} />
 
       {screenState !== 'playing' && screenState !== 'interacting' && (
         <div
@@ -270,7 +298,7 @@ const App = () => {
         >
           <span className="title">Anexo</span>
           {screenState === 'title' && (
-            <span className="subtitle">Click to start</span>
+            <span className="subtitle">{isMobile ? 'Tap to start' : 'Click to start'}</span>
           )}
         </div>
       )}
@@ -290,10 +318,33 @@ const App = () => {
         </div>
       )}
 
-      {screenState === 'playing' && (
+      {screenState === 'playing' && !isMobile && (
         <div id="interaction-hint" className={canInteract ? 'visible' : ''}>
           Press E to interact with object
         </div>
+      )}
+
+      {isMobile && screenState === 'playing' && canInteract && (
+        <Components.GlassButton
+          style={{ bottom: 32, right: 32, fontSize: 24 }}
+          onClick={() => {
+            if (!canInteractRef.current) return;
+            setActiveExhibitInfo(activeExhibitInfoRef.current);
+            setMenuOpen(true);
+            setScreenState('interacting');
+          }}
+        >
+          E
+        </Components.GlassButton>
+      )}
+
+      {isMobile && screenState === 'playing' && (
+        <Components.GlassButton
+          style={{ top: 24, right: 24, fontSize: 14 }}
+          onClick={() => setScreenState('paused')}
+        >
+          II
+        </Components.GlassButton>
       )}
 
       <Components.InteractionMenu
@@ -302,9 +353,12 @@ const App = () => {
         onClose={() => {
           setMenuOpen(false);
           setScreenState('playing');
-          mountRef.current?.requestPointerLock();
+          if (!isMobile) mountRef.current?.requestPointerLock();
         }}
       />
+
+      {isMobile && <Components.MobileJoystick keysRef={keysRef} />}
+      {isMobile && <Components.MobileLookArea mouseStateRef={mouseStateRef} />}
     </>
   );
 }

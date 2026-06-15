@@ -2,6 +2,14 @@ import { Model } from "@/models";
 import { Interactable } from "../Interactable";
 import * as THREE from 'three';
 
+/**
+ * Builds the set of interactive exhibits placed in the world. Each entry is
+ * an Interactable wrapping a model, its world placement, the radius within
+ * which the player can trigger it, and the metadata shown in the exhibit
+ * menu (title, artist, description, etc.).
+ *
+ * @returns A map of exhibit name to its Interactable.
+ */
 export const createInteractables = () => ({
   buddha: new Interactable({
     model: Model.Buddha,
