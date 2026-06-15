@@ -107,6 +107,10 @@ const App = () => {
         }
       }, { once: true });
     } else if (screenState === 'paused') {
+      if (isMobile) {
+        setScreenState('playing');
+        return;
+      }
       mount.requestPointerLock();
     }
   };
@@ -138,18 +142,18 @@ const App = () => {
       if (screenState === 'playing' && canInteractRef.current) {
         setActiveExhibitInfo(activeExhibitInfoRef.current);
         setMenuOpen(true);
-        document.exitPointerLock();
+        if (!isMobile) document.exitPointerLock();
         setScreenState('interacting');
       } else if (screenState === 'interacting') {
         setMenuOpen(false);
         setScreenState('playing');
-        mountRef.current?.requestPointerLock();
+        if (!isMobile) mountRef.current?.requestPointerLock();
       }
     };
 
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-  }, [screenState]);
+  }, [screenState, isMobile]);
 
   useEffect(() => {
     if (!showWASD) return;
@@ -234,7 +238,10 @@ const App = () => {
       const delta = (now - prevTime) / 1000;
       prevTime = now;
 
-      // skip the entire frame while the menu is open
+      // Skip the entire frame while the menu is open: the player can't
+      // move (pointer lock is released), nothing in the scene animates,
+      // and the menu's own model preview has its own render loop. No
+      // sense rendering twice.
       if (menuOpenRef.current) return;
 
       if (gameStartedRef.current) {
@@ -315,10 +322,33 @@ const App = () => {
         </div>
       )}
 
-      {screenState === 'playing' && (
+      {screenState === 'playing' && !isMobile && (
         <div id="interaction-hint" className={canInteract ? 'visible' : ''}>
           Press E to interact with object
         </div>
+      )}
+
+      {isMobile && screenState === 'playing' && canInteract && (
+        <Components.GlassButton
+          style={{ bottom: 32, right: 32, fontSize: 24 }}
+          onClick={() => {
+            if (!canInteractRef.current) return;
+            setActiveExhibitInfo(activeExhibitInfoRef.current);
+            setMenuOpen(true);
+            setScreenState('interacting');
+          }}
+        >
+          E
+        </Components.GlassButton>
+      )}
+
+      {isMobile && screenState === 'playing' && (
+        <Components.GlassButton
+          style={{ top: 24, right: 24, fontSize: 14 }}
+          onClick={() => setScreenState('paused')}
+        >
+          II
+        </Components.GlassButton>
       )}
 
       <Components.InteractionMenu
@@ -327,7 +357,7 @@ const App = () => {
         onClose={() => {
           setMenuOpen(false);
           setScreenState('playing');
-          mountRef.current?.requestPointerLock();
+          if (!isMobile) mountRef.current?.requestPointerLock();
         }}
       />
 
