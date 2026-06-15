@@ -3,6 +3,19 @@ import { CAMERA_HEIGHT, PLAYER_RADIUS } from '@/constants';
 import type { IAABB, IMouseState } from '@/types';
 import * as THREE from 'three';
 
+/**
+ * Per-frame player update. Applies yaw/pitch from `mouseState` to the camera,
+ * builds a horizontal direction from WASD, rotates it by yaw so input is
+ * camera-relative, scales by `speed * delta`, and writes the collision-resolved
+ * XZ position back onto the camera. Y is untouched.
+ *
+ * @param camera     The player camera; mutated in place.
+ * @param delta      Frame time in seconds.
+ * @param keys       Map of KeyboardEvent.code to pressed state.
+ * @param mouseState Current yaw and pitch in radians.
+ * @param speed      Movement speed in world units per second.
+ * @param obstacles  AABBs that block movement.
+ */
 export const applyMovement = (
   camera: THREE.PerspectiveCamera,
   delta: number,
