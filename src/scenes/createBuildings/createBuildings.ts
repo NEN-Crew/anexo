@@ -1,5 +1,12 @@
 import { Building } from "@/buildingAPI";
 
+/**
+ * Defines the building's room layout: each room with its dimensions and any
+ * containment or alignment relationship to its neighbors, then connects
+ * them with doors.
+ *
+ * @returns The finalized building, ready for rendering and collision.
+ */
 export const createBuildings = () => {
   const building = new Building();
   
@@ -80,4 +87,4 @@ export const createBuildings = () => {
   building.addDoor(bathroom2.south, { width: 1, flush: 'west' });
   
   return building.build();
-}
+};

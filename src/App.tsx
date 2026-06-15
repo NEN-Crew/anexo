@@ -238,10 +238,6 @@ const App = () => {
       const delta = (now - prevTime) / 1000;
       prevTime = now;
 
-      // Skip the entire frame while the menu is open: the player can't
-      // move (pointer lock is released), nothing in the scene animates,
-      // and the menu's own model preview has its own render loop. No
-      // sense rendering twice.
       if (menuOpenRef.current) return;
 
       if (gameStartedRef.current) {
