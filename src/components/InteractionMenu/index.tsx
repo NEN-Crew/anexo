@@ -1,4 +1,5 @@
 import type { IExhibitInfo } from '@/types';
+import { useIsMobile } from '@/hooks/useIsMobile';
 import { ModelPreview } from './ModelPreview';
 import "./styles.css";
 
@@ -9,6 +10,8 @@ interface Props {
 }
 
 export const InteractionMenu = ({ exhibitInfo, open, onClose }: Props) => {
+  const isMobile = useIsMobile();
+
   return (
     <aside id="interaction-menu" className={open ? 'visible' : ''}>
       {exhibitInfo && (
@@ -56,7 +59,9 @@ export const InteractionMenu = ({ exhibitInfo, open, onClose }: Props) => {
           <div className="interaction-menu-preview">
             <ModelPreview exhibitInfo={exhibitInfo} active={open} />
             <span className="interaction-menu-preview-hint">
-              Drag to rotate &nbsp;·&nbsp; Scroll to zoom
+              {isMobile
+                ? <>Drag to rotate &nbsp;·&nbsp; Pinch to zoom</>
+                : <>Drag to rotate &nbsp;·&nbsp; Scroll to zoom</>}
             </span>
           </div>
         </>
